@@ -32,6 +32,20 @@ vi.mock('../../i18n', () => ({
   useLanguage: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock('../../services/consumerUsageApi', () => ({
+  getConsumerUsageSummary: vi.fn().mockResolvedValue({
+    subscriptions: [],
+    daily: [],
+  }),
+  getConsumerRequestHistory: vi.fn().mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 20,
+    totalPages: 1,
+  }),
+}));
+
 describe('Consumer Pages - Sprint 3 Real Backend Alignment & Honest States', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -144,7 +158,7 @@ describe('Consumer Pages - Sprint 3 Real Backend Alignment & Honest States', () 
   });
 
   describe('UsageQuotaPage', () => {
-    it('explains Quota vs Rate Limit distinction and honest Sandbox quota status', () => {
+    it('renders usage quota page and handles empty state properly', async () => {
       render(
         <MemoryRouter>
           <AppProvider>
@@ -153,9 +167,11 @@ describe('Consumer Pages - Sprint 3 Real Backend Alignment & Honest States', () 
         </MemoryRouter>
       );
 
-      expect(screen.getByText(/Cơ chế quản lý hạn ngạch Sprint 3/)).toBeDefined();
-      expect(screen.getByText(/Understanding Quota vs Rate Limit/)).toBeDefined();
-      expect(screen.getByText('Chưa có đăng ký API')).toBeDefined();
+      expect(screen.getByText('Hạn ngạch & Mức độ Sử dụng API')).toBeDefined();
+      expect(screen.getByText('Chi tiết Hạn ngạch theo từng API')).toBeDefined();
+      await waitFor(() => {
+        expect(screen.getByText('Bạn chưa đăng ký gói API nào')).toBeDefined();
+      });
     });
   });
 
@@ -176,7 +192,7 @@ describe('Consumer Pages - Sprint 3 Real Backend Alignment & Honest States', () 
   });
 
   describe('RequestHistoryPage', () => {
-    it('renders honest empty state without fabricated telemetry logs', () => {
+    it('renders request history table and handles empty state properly', async () => {
       render(
         <MemoryRouter>
           <AppProvider>
@@ -185,8 +201,10 @@ describe('Consumer Pages - Sprint 3 Real Backend Alignment & Honest States', () 
         </MemoryRouter>
       );
 
-      expect(screen.getByText(/Hiện trạng chức năng Sprint 3/)).toBeDefined();
-      expect(screen.getByText('No telemetry logs captured')).toBeDefined();
+      expect(screen.getByText('Nhật ký Lịch sử Gọi API')).toBeDefined();
+      await waitFor(() => {
+        expect(screen.getByText('Chưa có lịch sử cuộc gọi nào')).toBeDefined();
+      });
     });
   });
 

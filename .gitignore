@@ -30,6 +30,8 @@ Thumbs.db
 *.log
 
 .env.docker
+.env.audit*
+docker-compose.audit*
 
 # Staging runtime secrets (keep only the example in Git)
 .env.staging

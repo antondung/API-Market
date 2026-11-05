@@ -33,6 +33,8 @@ export class ProviderService {
   async ready() {
     await this.pool.query('SELECT id,processes_personal_data FROM api_legal_declarations LIMIT 0');
     await this.pool.query('SELECT api_id FROM api_domain_verifications LIMIT 0');
+    await this.pool.query('SELECT api_id FROM api_domain_challenge_tokens LIMIT 0');
+    await this.pool.query('SELECT upstream_auth_type FROM apis LIMIT 0');
     await this.pool.query('SELECT documentation_stale FROM api_versions LIMIT 0');
   }
   private async audit(client: PoolClient, actor: string, action: string, api: string, detail: Record<string, unknown> = {}) {
@@ -93,7 +95,13 @@ export class ProviderService {
   async create(actor: string, input: Input) {
     return this.transaction(actor, async (c, p) => {
       requireVerified((await this.verification(c, p))?.status ?? 'Pending');
-      const result = (await c.query('INSERT INTO apis(provider_id,name,description,category,base_url,tags) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [p, input.name, input.description, input.category, input.baseUrl, JSON.stringify(input.tags)])).rows[0];
+      const authType = input.upstreamAuthType ?? 'none';
+      const authHeader = input.upstreamAuthHeader?.trim() || 'Authorization';
+      const authValue = input.upstreamAuthValue?.trim() || null;
+      const result = (await c.query(
+        'INSERT INTO apis(provider_id,name,description,category,base_url,tags,upstream_auth_type,upstream_auth_header,upstream_auth_value) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
+        [p, input.name, input.description, input.category, input.baseUrl, JSON.stringify(input.tags), authType, authHeader, authValue]
+      )).rows[0];
       await this.audit(c, actor, 'api.created', String(result.id));
       return row(result);
     });
@@ -102,9 +110,45 @@ export class ProviderService {
   async update(actor: string, api: string, input: Input) {
     return this.transaction(actor, async (c, p) => {
       const previous = await this.owned(c, p, api, true);
-      if (new URL(previous.base_url).hostname !== new URL(input.baseUrl).hostname) await c.query('DELETE FROM api_domain_verifications WHERE api_id=$1', [api]);
+      if (new URL(previous.base_url).hostname !== new URL(input.baseUrl).hostname) {
+        await c.query('DELETE FROM api_domain_verifications WHERE api_id=$1', [api]);
+        await c.query('DELETE FROM api_domain_challenge_tokens WHERE api_id=$1', [api]);
+      }
       await this.audit(c, actor, 'api.updated', api);
-      return row((await c.query('UPDATE apis SET name=$1,description=$2,category=$3,base_url=$4,tags=$5 WHERE id=$6 RETURNING *', [input.name, input.description, input.category, input.baseUrl, JSON.stringify(input.tags), api])).rows[0]);
+      const authType = input.upstreamAuthType !== undefined ? input.upstreamAuthType : (previous.upstream_auth_type ?? 'none');
+      const authHeader = input.upstreamAuthHeader !== undefined ? (input.upstreamAuthHeader?.trim() || 'Authorization') : (previous.upstream_auth_header ?? 'Authorization');
+      const authValue = input.upstreamAuthValue !== undefined ? (input.upstreamAuthValue?.trim() || null) : (previous.upstream_auth_value ?? null);
+      const updated = (await c.query(
+        'UPDATE apis SET name=$1,description=$2,category=$3,base_url=$4,tags=$5,upstream_auth_type=$6,upstream_auth_header=$7,upstream_auth_value=$8 WHERE id=$9 RETURNING *',
+        [input.name, input.description, input.category, input.baseUrl, JSON.stringify(input.tags), authType, authHeader, authValue, api]
+      )).rows[0];
+      await c.query(
+        `UPDATE gateway_routes SET upstream_base_url=$1, upstream_auth_type=$2, upstream_auth_header=$3, upstream_auth_value=$4, updated_at=CURRENT_TIMESTAMP WHERE api_id=$5`,
+        [input.baseUrl, authType, authHeader, authValue, api]
+      );
+      return row(updated);
+    });
+  }
+  async updateUpstreamAuth(actor: string, api: string, input: {
+    upstreamAuthType: 'none' | 'bearer' | 'header';
+    upstreamAuthHeader?: string | null;
+    upstreamAuthValue?: string | null;
+  }) {
+    return this.transaction(actor, async (c, p) => {
+      const previous = await this.owned(c, p, api, false);
+      const authType = input.upstreamAuthType ?? 'none';
+      const authHeader = authType === 'header' ? (input.upstreamAuthHeader?.trim() || 'Authorization') : 'Authorization';
+      const authValue = authType !== 'none' ? (input.upstreamAuthValue?.trim() || null) : null;
+      const updated = (await c.query(
+        'UPDATE apis SET upstream_auth_type=$1, upstream_auth_header=$2, upstream_auth_value=$3, updated_at=CURRENT_TIMESTAMP WHERE id=$4 RETURNING *',
+        [authType, authHeader, authValue, api]
+      )).rows[0];
+      await c.query(
+        `UPDATE gateway_routes SET upstream_auth_type=$1, upstream_auth_header=$2, upstream_auth_value=$3, updated_at=CURRENT_TIMESTAMP WHERE api_id=$4`,
+        [authType, authHeader, authValue, api]
+      );
+      await this.audit(c, actor, 'api.upstream_auth_updated', api);
+      return row(updated);
     });
   }
   async listChild(actor: string, api: string, kind: 'versions' | 'endpoints' | 'plans' | 'documentation') {
@@ -240,19 +284,70 @@ export class ProviderService {
   async domainStatus(actor: string, api: string) {
     return this.transaction(actor, async (c, p) => {
       const record = await this.owned(c, p, api);
-      const proof = (await c.query('SELECT hostname,challenge_expires_at,verified_at,verification_expires_at FROM api_domain_verifications WHERE api_id=$1', [api])).rows[0];
+      const proof = (await c.query('SELECT hostname,challenge_expires_at,verified_at,verification_expires_at,token_hash FROM api_domain_verifications WHERE api_id=$1', [api])).rows[0];
       const hostname = domainHostname(record.base_url);
-      return { ...(proof && proof.hostname === hostname ? row(proof) : {}), hostname, verified: !!proof && proof.hostname === hostname && proof.verified_at !== null && proof.verification_expires_at > new Date() };
+      const verified = !!proof && proof.hostname === hostname && proof.verified_at !== null && proof.verification_expires_at > new Date();
+
+      let challenge: { hostname: string; recordType: 'TXT'; recordName: string; recordValue: string; challengeExpiresAt: string } | undefined;
+      if (!verified) {
+        const tokenRow = (await c.query(
+          'SELECT record_name, record_value, challenge_expires_at FROM api_domain_challenge_tokens WHERE api_id=$1 AND hostname=$2 AND challenge_expires_at > NOW()',
+          [api, hostname]
+        )).rows[0];
+        if (tokenRow && proof && hashDomainToken(tokenRow.record_value) === proof.token_hash) {
+          challenge = {
+            hostname,
+            recordType: 'TXT',
+            recordName: tokenRow.record_name,
+            recordValue: tokenRow.record_value,
+            challengeExpiresAt: new Date(tokenRow.challenge_expires_at).toISOString(),
+          };
+        }
+      }
+
+      const { token_hash, ...cleanProof } = proof || {};
+      return {
+        ...(proof && proof.hostname === hostname ? row(cleanProof) : {}),
+        hostname,
+        verified,
+        ...(challenge ? { challenge } : {}),
+      };
     });
   }
-  async domainChallenge(actor: string, api: string) {
+  async domainChallenge(actor: string, api: string, rotate = false) {
     return this.transaction(actor, async (c, p) => {
       const record = await this.owned(c, p, api, true);
       const hostname = domainHostname(record.base_url);
+
+      if (!rotate) {
+        const existing = (await c.query(
+          'SELECT record_name, record_value, challenge_expires_at FROM api_domain_challenge_tokens WHERE api_id=$1 AND hostname=$2 AND challenge_expires_at > NOW()',
+          [api, hostname]
+        )).rows[0];
+        const proof = (await c.query(
+          'SELECT token_hash FROM api_domain_verifications WHERE api_id=$1 AND hostname=$2 AND challenge_expires_at > NOW()',
+          [api, hostname]
+        )).rows[0];
+        if (existing && proof && hashDomainToken(existing.record_value) === proof.token_hash) {
+          return {
+            hostname,
+            recordType: 'TXT' as const,
+            recordName: existing.record_name,
+            recordValue: existing.record_value,
+            challengeExpiresAt: new Date(existing.challenge_expires_at).toISOString(),
+          };
+        }
+      }
+
       const token = `platform-verification=${randomBytes(32).toString('base64url')}`;
+      const recName = domainRecordName(hostname);
       const result = (await c.query("INSERT INTO api_domain_verifications(api_id,hostname,token_hash,challenge_expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '24 hours') ON CONFLICT(api_id) DO UPDATE SET hostname=$2,token_hash=$3,challenge_expires_at=NOW()+INTERVAL '24 hours',verified_at=NULL,verification_expires_at=NULL,created_at=NOW() RETURNING challenge_expires_at", [api, hostname, hashDomainToken(token)])).rows[0];
-      await this.audit(c, actor, 'api.domain.challenge.created', api, { hostname });
-      return { hostname, recordType: 'TXT', recordName: domainRecordName(hostname), recordValue: token, challengeExpiresAt: result.challenge_expires_at.toISOString() };
+      await c.query(
+        "INSERT INTO api_domain_challenge_tokens(api_id, hostname, record_type, record_name, record_value, challenge_expires_at) VALUES($1,$2,'TXT',$3,$4,$5) ON CONFLICT(api_id) DO UPDATE SET hostname=$2, record_name=$3, record_value=$4, challenge_expires_at=$5, created_at=NOW()",
+        [api, hostname, recName, token, result.challenge_expires_at]
+      );
+      await this.audit(c, actor, 'api.domain.challenge.created', api, { hostname, rotate });
+      return { hostname, recordType: 'TXT' as const, recordName: recName, recordValue: token, challengeExpiresAt: result.challenge_expires_at.toISOString() };
     });
   }
   async verifyDomain(actor: string, api: string) {

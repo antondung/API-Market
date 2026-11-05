@@ -40,6 +40,9 @@ export interface ProviderApi {
   baseUrl: string;
   tags: string[];
   status: ApiStatus;
+  upstreamAuthType?: 'none' | 'bearer' | 'header';
+  upstreamAuthHeader?: string | null;
+  upstreamAuthValue?: string | null;
   rejectionReason?: string | null;
   submittedAt?: string | null;
   approvedAt?: string | null;
@@ -54,6 +57,9 @@ export interface ProviderApiInput {
   category: string;
   baseUrl: string;
   tags: string[];
+  upstreamAuthType?: 'none' | 'bearer' | 'header';
+  upstreamAuthHeader?: string | null;
+  upstreamAuthValue?: string | null;
 }
 
 export interface ProviderVersion {
@@ -171,6 +177,7 @@ export interface DomainVerificationStatus {
   challengeExpiresAt?: string | null;
   verifiedAt?: string | null;
   verificationExpiresAt?: string | null;
+  challenge?: DomainChallengeResult | null;
 }
 
 export interface DomainChallengeResult {

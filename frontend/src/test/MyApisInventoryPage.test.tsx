@@ -226,4 +226,74 @@ describe('MyApisInventoryPage component tests', () => {
       expect(screen.queryByText('Translation API')).toBeNull();
     });
   });
+
+  it('creates a Draft API with Upstream API Key (Bearer Token)', async () => {
+    vi.spyOn(providerApiModule, 'listProviderApis').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+    });
+    vi.spyOn(providerApiModule, 'getProviderVerification').mockResolvedValue(mockVerified);
+    const createSpy = vi.spyOn(providerApiModule, 'createProviderApi').mockResolvedValue({
+      id: 'api-upstream',
+      providerId: 'prov-1',
+      name: 'LLM 9router API',
+      description: 'AI model router',
+      category: 'Machine Learning & AI',
+      baseUrl: 'https://9router.duwn.id.vn/v1',
+      tags: [],
+      status: 'Draft',
+      upstreamAuthType: 'bearer',
+      upstreamAuthHeader: 'Authorization',
+      upstreamAuthValue: 'sk-9router-secret-token',
+      createdAt: '2026-11-05T00:00:00Z',
+      updatedAt: '2026-11-05T00:00:00Z',
+    });
+
+    render(
+      <MemoryRouter>
+        <MyApisInventoryPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Loading APIs')).toBeNull();
+    });
+
+    const createBtn = screen.getAllByRole('button', { name: /Tạo API mới/i })[0];
+    fireEvent.click(createBtn);
+
+    const nameInput = screen.getByPlaceholderText(/VD: Realtime Currency Rates API/i);
+    const descInput = screen.getByPlaceholderText(/Mô tả chức năng/i);
+    const urlInput = screen.getByPlaceholderText(/https:\/\/api\.example\.com\/v1/i);
+
+    fireEvent.change(nameInput, { target: { value: 'LLM 9router API' } });
+    fireEvent.change(descInput, { target: { value: 'AI model router' } });
+    fireEvent.change(urlInput, { target: { value: 'https://9router.duwn.id.vn/v1' } });
+
+    // Select Bearer Token
+    const bearerBtn = screen.getByRole('button', { name: /Bearer Token/i });
+    fireEvent.click(bearerBtn);
+
+    const tokenInput = screen.getByPlaceholderText(/Nhập API Key hoặc Token của dịch vụ gốc/i);
+    fireEvent.change(tokenInput, { target: { value: 'sk-9router-secret-token' } });
+
+    const submitBtn = screen.getByRole('button', { name: /^Tạo API$/i });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith({
+        name: 'LLM 9router API',
+        description: 'AI model router',
+        category: 'Machine Learning & AI',
+        baseUrl: 'https://9router.duwn.id.vn/v1',
+        tags: [],
+        upstreamAuthType: 'bearer',
+        upstreamAuthHeader: 'Authorization',
+        upstreamAuthValue: 'sk-9router-secret-token',
+      });
+      expect(screen.getByText('LLM 9router API')).toBeDefined();
+    });
+  });
 });

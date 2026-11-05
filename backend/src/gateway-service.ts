@@ -82,8 +82,12 @@ export class GatewayService {
       [apiId, method]
     );
     for (const row of result.rows as { id:string; path: string }[]) {
-      const params = matchTemplate(row.path, path);
-      if (params) return { id:row.id,registeredPath: row.path, pathParams: params };
+      let params = matchTemplate(row.path, path);
+      if (params) return { id: row.id, registeredPath: row.path, pathParams: params };
+      if (path.startsWith('/v1/') && !row.path.startsWith('/v1/')) {
+        params = matchTemplate(row.path, path.slice(3));
+        if (params) return { id: row.id, registeredPath: row.path, pathParams: params };
+      }
     }
     throw new ApiError(404, 'ENDPOINT_NOT_FOUND', 'Endpoint is not registered for this API');
   }
@@ -111,6 +115,16 @@ export class GatewayService {
       if (typeof value === 'string' && value.length <= 1000) headers[name] = value;
     }
 
+    const upstreamHeaders: Record<string, string> = {};
+    if (route.upstreamAuthValue && route.upstreamAuthType && route.upstreamAuthType !== 'none') {
+      const headerName = (route.upstreamAuthHeader || 'Authorization').toLowerCase();
+      let headerValue = route.upstreamAuthValue.trim();
+      if (route.upstreamAuthType === 'bearer' && !headerValue.toLowerCase().startsWith('bearer ')) {
+        headerValue = `Bearer ${headerValue}`;
+      }
+      upstreamHeaders[headerName] = headerValue;
+    }
+
     const body = method === 'GET' || method === 'HEAD' ? undefined : request.body;
 
     const target = await this.proxy.prepare(route.upstreamBaseUrl, matched.registeredPath, {
@@ -118,7 +132,8 @@ export class GatewayService {
       pathParams: matched.pathParams,
       query: request.query,
       headers,
-      body: body ? asJson(body) : undefined,
+      upstreamHeaders,
+      body: body ? sanitizePayload(asJson(body)) : undefined,
     }, route.timeoutMs);
 
     if(!this.admission)throw new ApiError(503,'QUOTA_UNAVAILABLE','Subscription metering is unavailable');
@@ -141,4 +156,57 @@ export class GatewayService {
 function asJson(body: Buffer): unknown {
   try { return JSON.parse(body.toString('utf8')); }
   catch { throw new ApiError(400, 'VALIDATION_ERROR', 'Request body must be JSON'); }
+}
+
+function sanitizeSchemaNode(node: any): any {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map(sanitizeSchemaNode);
+
+  const clean: Record<string, any> = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === '$schema') continue;
+    if (k === 'type' && Array.isArray(v)) {
+      clean.type = v.find((t: string) => t !== 'null') || v[0] || 'string';
+      if (v.includes('null')) clean.nullable = true;
+      continue;
+    }
+    if (k === 'items') {
+      if (node.type === 'array') {
+        if (Array.isArray(v)) {
+          clean.items = v[0] ? sanitizeSchemaNode(v[0]) : { type: 'string' };
+        } else if (v && typeof v === 'object') {
+          clean.items = sanitizeSchemaNode(v);
+        } else {
+          clean.items = { type: 'string' };
+        }
+      }
+      continue;
+    }
+    if (v && typeof v === 'object') {
+      clean[k] = sanitizeSchemaNode(v);
+    } else {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
+
+function sanitizePayload(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data;
+  const obj = data as Record<string, any>;
+  if (Array.isArray(obj.tools)) {
+    obj.tools = obj.tools.map((tool: any) => {
+      if (tool && tool.type === 'function' && tool.function?.parameters) {
+        return {
+          ...tool,
+          function: {
+            ...tool.function,
+            parameters: sanitizeSchemaNode(tool.function.parameters)
+          }
+        };
+      }
+      return tool;
+    });
+  }
+  return obj;
 }

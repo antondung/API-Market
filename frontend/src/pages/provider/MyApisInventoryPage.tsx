@@ -9,11 +9,12 @@ import {
   listProviderApis,
   createProviderApi,
   updateProviderApi,
+  updateUpstreamAuth,
   deleteProviderApi,
   getProviderVerification,
   formatProviderErrorMessage,
 } from '../../services/providerApi';
-import type { ProviderApi, ProviderVerification } from '../../services/providerTypes';
+import type { ProviderApi, ProviderApiInput, ProviderVerification } from '../../services/providerTypes';
 
 const CATEGORIES = [
   'Machine Learning & AI',
@@ -56,6 +57,9 @@ export const MyApisInventoryPage: React.FC = () => {
   const [formCategory, setFormCategory] = useState(CATEGORIES[0]);
   const [formBaseUrl, setFormBaseUrl] = useState('');
   const [formTags, setFormTags] = useState('');
+  const [formAuthType, setFormAuthType] = useState<'none' | 'bearer' | 'header'>('none');
+  const [formAuthHeader, setFormAuthHeader] = useState('Authorization');
+  const [formAuthValue, setFormAuthValue] = useState('');
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -66,6 +70,64 @@ export const MyApisInventoryPage: React.FC = () => {
 
   // Unverified block modal
   const [showUnverifiedModal, setShowUnverifiedModal] = useState(false);
+
+  // Upstream Auth Modal State
+  const [upstreamAuthTarget, setUpstreamAuthTarget] = useState<ProviderApi | null>(null);
+  const [upstreamAuthType, setUpstreamAuthType] = useState<'none' | 'bearer' | 'header'>('none');
+  const [upstreamAuthHeader, setUpstreamAuthHeader] = useState('Authorization');
+  const [upstreamAuthValue, setUpstreamAuthValue] = useState('');
+  const [upstreamAuthSubmitting, setUpstreamAuthSubmitting] = useState(false);
+  const [upstreamAuthError, setUpstreamAuthError] = useState<string | null>(null);
+  const [upstreamAuthSuccessMessage, setUpstreamAuthSuccessMessage] = useState<string | null>(null);
+
+  const handleOpenAuthModal = (api: ProviderApi) => {
+    setUpstreamAuthTarget(api);
+    setUpstreamAuthType(api.upstreamAuthType || 'none');
+    setUpstreamAuthHeader(api.upstreamAuthHeader || 'Authorization');
+    setUpstreamAuthValue(api.upstreamAuthValue || '');
+    setUpstreamAuthError(null);
+    setUpstreamAuthSuccessMessage(null);
+  };
+
+  const handleSaveUpstreamAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!upstreamAuthTarget || upstreamAuthSubmitting) return;
+
+    if (upstreamAuthType === 'bearer' && !upstreamAuthValue.trim()) {
+      setUpstreamAuthError('Vui lòng nhập API Key / Bearer Token.');
+      return;
+    }
+    if (upstreamAuthType === 'header') {
+      if (!upstreamAuthHeader.trim()) {
+        setUpstreamAuthError('Vui lòng nhập tên Header.');
+        return;
+      }
+      if (!upstreamAuthValue.trim()) {
+        setUpstreamAuthError('Vui lòng nhập giá trị Header.');
+        return;
+      }
+    }
+
+    setUpstreamAuthSubmitting(true);
+    setUpstreamAuthError(null);
+    try {
+      const updated = await updateUpstreamAuth(upstreamAuthTarget.id, {
+        upstreamAuthType,
+        upstreamAuthHeader: upstreamAuthType === 'header' ? upstreamAuthHeader.trim() : 'Authorization',
+        upstreamAuthValue: upstreamAuthType !== 'none' ? upstreamAuthValue.trim() : null,
+      });
+      setApis(prev => prev.map(a => (a.id === updated.id ? { ...a, ...updated } : a)));
+      setUpstreamAuthSuccessMessage('Đã cập nhật thông tin xác thực máy chủ gốc thành công!');
+      setTimeout(() => {
+        setUpstreamAuthTarget(null);
+        setUpstreamAuthSuccessMessage(null);
+      }, 1500);
+    } catch (err) {
+      setUpstreamAuthError(formatProviderErrorMessage(err));
+    } finally {
+      setUpstreamAuthSubmitting(false);
+    }
+  };
 
   // Load APIs and Verification
   useEffect(() => {
@@ -110,6 +172,9 @@ export const MyApisInventoryPage: React.FC = () => {
     setFormCategory(CATEGORIES[0]);
     setFormBaseUrl('');
     setFormTags('');
+    setFormAuthType('none');
+    setFormAuthHeader('Authorization');
+    setFormAuthValue('');
     setFormError(null);
     setIsFormModalOpen(true);
   };
@@ -126,6 +191,9 @@ export const MyApisInventoryPage: React.FC = () => {
     setFormCategory(api.category || CATEGORIES[0]);
     setFormBaseUrl(api.baseUrl);
     setFormTags(api.tags ? api.tags.join(', ') : '');
+    setFormAuthType(api.upstreamAuthType || 'none');
+    setFormAuthHeader(api.upstreamAuthHeader || 'Authorization');
+    setFormAuthValue(api.upstreamAuthValue || '');
     setFormError(null);
     setIsFormModalOpen(true);
   };
@@ -161,23 +229,27 @@ export const MyApisInventoryPage: React.FC = () => {
 
     setFormSubmitting(true);
     try {
+      const payload: ProviderApiInput = {
+        name: trimmedName,
+        description: formDescription.trim(),
+        category: formCategory,
+        baseUrl: trimmedUrl,
+        tags: tagList,
+      };
+      if (formAuthType !== 'none') {
+        payload.upstreamAuthType = formAuthType;
+        payload.upstreamAuthHeader = formAuthType === 'header' ? (formAuthHeader.trim() || 'Authorization') : 'Authorization';
+        payload.upstreamAuthValue = formAuthValue.trim() || null;
+      } else if (editingApi?.upstreamAuthType && editingApi.upstreamAuthType !== 'none') {
+        payload.upstreamAuthType = 'none';
+        payload.upstreamAuthValue = null;
+      }
+
       if (editingApi) {
-        const updated = await updateProviderApi(editingApi.id, {
-          name: trimmedName,
-          description: formDescription.trim(),
-          category: formCategory,
-          baseUrl: trimmedUrl,
-          tags: tagList,
-        });
+        const updated = await updateProviderApi(editingApi.id, payload);
         setApis(prev => prev.map(a => (a.id === updated.id ? updated : a)));
       } else {
-        const created = await createProviderApi({
-          name: trimmedName,
-          description: formDescription.trim(),
-          category: formCategory,
-          baseUrl: trimmedUrl,
-          tags: tagList,
-        });
+        const created = await createProviderApi(payload);
         setApis(prev => [created, ...prev]);
         setTotal(t => t + 1);
       }
@@ -423,6 +495,25 @@ export const MyApisInventoryPage: React.FC = () => {
                         {api.baseUrl}
                       </code>
                     </span>
+                    {api.upstreamAuthType && api.upstreamAuthType !== 'none' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAuthModal(api)}
+                        className="inline-flex items-center gap-1 text-[11px] bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
+                        title={`Máy chủ gốc yêu cầu xác thực qua ${api.upstreamAuthType === 'bearer' ? 'Bearer Token' : (api.upstreamAuthHeader || 'Header')}. Bấm để thay đổi.`}
+                      >
+                        🔑 Auth gốc: {api.upstreamAuthType === 'bearer' ? 'Bearer Token' : (api.upstreamAuthHeader || 'Custom Header')} ✎
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAuthModal(api)}
+                        className="inline-flex items-center gap-1 text-[11px] bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant/70 px-2 py-0.5 rounded-full cursor-pointer transition-colors"
+                        title="Chưa cấu hình API key gốc. Bấm để thêm."
+                      >
+                        + Thêm API key gốc
+                      </button>
+                    )}
                     {api.tags && api.tags.length > 0 && (
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {api.tags.map((tag, idx) => (
@@ -479,6 +570,16 @@ export const MyApisInventoryPage: React.FC = () => {
                     onClick={() => navigate(`/provider/workflow?api=${api.id}`)}
                   >
                     Quy trình nộp duyệt
+                  </Button>
+
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon="key"
+                    onClick={() => handleOpenAuthModal(api)}
+                    title="Cập nhật API Key hoặc Token của máy chủ gốc (Upstream Auth)"
+                  >
+                    API Key gốc
                   </Button>
 
                   {api.status === 'Draft' && (
@@ -609,6 +710,85 @@ export const MyApisInventoryPage: React.FC = () => {
             </span>
           </div>
 
+          {/* Upstream Auth / API Key Configuration for Provider */}
+          <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40 space-y-3">
+            <div>
+              <label className="text-body-sm font-semibold text-on-surface block mb-0.5">
+                Xác thực máy chủ gốc (Upstream API Key / Auth)
+              </label>
+              <p className="text-[11px] text-on-surface-variant mb-2">
+                Nếu máy chủ gốc của bạn (ví dụ: mô hình LLM, 9router, OpenAI...) cần API Key để gọi, hệ thống Gateway sẽ tự động gắn key này khi chuyển tiếp yêu cầu từ người mua. Thông tin được mã hóa bảo mật và không bị lộ.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { value: 'none', label: 'Không xác thực' },
+                  { value: 'bearer', label: 'Bearer Token' },
+                  { value: 'header', label: 'Header tùy chỉnh' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setFormAuthType(opt.value as any)}
+                    className={`py-1.5 px-2 text-xs font-medium rounded-lg border text-center transition-colors ${
+                      formAuthType === opt.value
+                        ? 'border-primary bg-primary/10 text-primary font-semibold'
+                        : 'border-outline-variant bg-surface text-on-surface hover:bg-surface-container-high'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {formAuthType === 'bearer' && (
+              <div>
+                <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                  API Key / Token (Bearer) <span className="text-error">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={formAuthValue}
+                  onChange={(e) => setFormAuthValue(e.target.value)}
+                  placeholder="Nhập API Key hoặc Token của dịch vụ gốc (VD: sk-...)"
+                  className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                />
+                <span className="text-[11px] text-on-surface-variant mt-0.5 block">
+                  Gateway sẽ tự động gửi kèm header: <code className="font-mono text-primary">Authorization: Bearer ...</code>
+                </span>
+              </div>
+            )}
+
+            {formAuthType === 'header' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                    Tên Header <span className="text-error">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={formAuthHeader}
+                    onChange={(e) => setFormAuthHeader(e.target.value)}
+                    placeholder="VD: x-api-key hoặc X-RapidAPI-Key"
+                    className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                    Giá trị API Key / Header <span className="text-error">*</span>
+                  </label>
+                  <input
+                    type="password"
+                    value={formAuthValue}
+                    onChange={(e) => setFormAuthValue(e.target.value)}
+                    placeholder="VD: secret-api-key"
+                    className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div>
             <label className="text-body-sm font-semibold text-on-surface block mb-1">
               Mô tả chi tiết
@@ -726,6 +906,143 @@ export const MyApisInventoryPage: React.FC = () => {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Upstream Auth Configuration Modal */}
+      <Modal
+        isOpen={Boolean(upstreamAuthTarget)}
+        onClose={() => {
+          setUpstreamAuthTarget(null);
+          setUpstreamAuthError(null);
+          setUpstreamAuthSuccessMessage(null);
+        }}
+        title="Cập nhật API Key Máy chủ Gốc (Upstream Auth)"
+        maxWidth="lg"
+      >
+        <form onSubmit={handleSaveUpstreamAuth} className="space-y-4">
+          <div className="p-3.5 rounded-xl bg-primary/10 border border-primary/20 text-body-xs text-on-surface-variant leading-relaxed">
+            <div className="font-semibold text-on-surface mb-1">
+              API: <span className="text-primary">{upstreamAuthTarget?.name}</span> (ID: #{upstreamAuthTarget?.id})
+            </div>
+            <div>
+              Base URL máy chủ gốc: <code className="font-mono text-primary font-bold">{upstreamAuthTarget?.baseUrl}</code>
+            </div>
+            <div className="mt-1 text-[12px] text-on-surface-variant/80">
+              Gateway sẽ tự động gắn thông tin xác thực này khi chuyển tiếp yêu cầu từ khách hàng đến máy chủ của bạn. Cập nhật có hiệu lực ngay lập tức và không làm gián đoạn dịch vụ.
+            </div>
+          </div>
+
+          <div>
+            <label className="text-body-sm font-semibold text-on-surface block mb-1">
+              Phương thức xác thực máy chủ gốc
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { value: 'none', label: 'Không xác thực' },
+                { value: 'bearer', label: 'Bearer Token (API Key)' },
+                { value: 'header', label: 'Header tùy chỉnh' },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setUpstreamAuthType(opt.value as any)}
+                  className={`py-2 px-3 text-xs font-medium rounded-lg border text-center transition-colors cursor-pointer ${
+                    upstreamAuthType === opt.value
+                      ? 'border-primary bg-primary/10 text-primary font-semibold'
+                      : 'border-outline-variant bg-surface text-on-surface hover:bg-surface-container-high'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {upstreamAuthType === 'bearer' && (
+            <div>
+              <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                API Key / Token (Bearer) <span className="text-error">*</span>
+              </label>
+              <input
+                type="password"
+                required
+                value={upstreamAuthValue}
+                onChange={(e) => setUpstreamAuthValue(e.target.value)}
+                placeholder="Nhập API Key hoặc Token của dịch vụ gốc (VD: sk-...)"
+                className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+              />
+              <span className="text-[11px] text-on-surface-variant mt-0.5 block">
+                Gateway sẽ tự động gửi kèm header: <code className="font-mono text-primary">Authorization: Bearer ...</code>
+              </span>
+            </div>
+          )}
+
+          {upstreamAuthType === 'header' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                  Tên Header <span className="text-error">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={upstreamAuthHeader}
+                  onChange={(e) => setUpstreamAuthHeader(e.target.value)}
+                  placeholder="VD: x-api-key hoặc X-RapidAPI-Key"
+                  className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                  Giá trị API Key / Header <span className="text-error">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={upstreamAuthValue}
+                  onChange={(e) => setUpstreamAuthValue(e.target.value)}
+                  placeholder="VD: secret-api-key"
+                  className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                />
+              </div>
+            </div>
+          )}
+
+          {upstreamAuthError && (
+            <div className="p-3 rounded-xl bg-error/10 border border-error/30 text-error text-body-xs">
+              {upstreamAuthError}
+            </div>
+          )}
+
+          {upstreamAuthSuccessMessage && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-body-xs flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <span>{upstreamAuthSuccessMessage}</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-outline-variant/20">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={upstreamAuthSubmitting}
+              onClick={() => {
+                setUpstreamAuthTarget(null);
+                setUpstreamAuthError(null);
+                setUpstreamAuthSuccessMessage(null);
+              }}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={upstreamAuthSubmitting}
+            >
+              {upstreamAuthSubmitting ? 'Đang lưu...' : 'Lưu API Key gốc'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

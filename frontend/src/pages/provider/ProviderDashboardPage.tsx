@@ -5,9 +5,16 @@ import { StatusBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { useLanguage } from '../../i18n';
 import { getProviderVerification, listProviderApis, formatProviderErrorMessage } from '../../services/providerApi';
+import { getProviderAnalyticsOverview, type ProviderAnalyticsOverview } from '../../services/providerAnalyticsApi';
 import type { ProviderApisPage, ProviderVerification } from '../../services/providerTypes';
 
-type Snapshot = { userId: string; revision: number; verification: ProviderVerification | null; apis: ProviderApisPage };
+type Snapshot = {
+  userId: string;
+  revision: number;
+  verification: ProviderVerification | null;
+  apis: ProviderApisPage;
+  analytics: ProviderAnalyticsOverview | null;
+};
 
 export const ProviderDashboardPage: React.FC = () => {
   const { currentUser } = useAuth();
@@ -21,9 +28,13 @@ export const ProviderDashboardPage: React.FC = () => {
   useEffect(() => {
     const controller = new AbortController();
     if (!userId) return () => controller.abort();
-    Promise.all([getProviderVerification(controller.signal), listProviderApis(1, 5, controller.signal)])
-      .then(([verification, apis]) => {
-        if (!controller.signal.aborted) setSnapshot({ userId, revision, verification, apis });
+    Promise.all([
+      getProviderVerification(controller.signal),
+      listProviderApis(1, 5, controller.signal),
+      getProviderAnalyticsOverview({}, controller.signal).catch(() => null),
+    ])
+      .then(([verification, apis, analytics]) => {
+        if (!controller.signal.aborted) setSnapshot({ userId, revision, verification, apis, analytics });
       })
       .catch(err => {
         if (!controller.signal.aborted) setRequestError({ userId, revision, message: formatProviderErrorMessage(err) });
@@ -68,12 +79,33 @@ export const ProviderDashboardPage: React.FC = () => {
         <Link className="text-primary hover:underline" to="/provider/verification">{t('Xem hồ sơ xác minh')}</Link>
       </div>}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-2xl border border-outline-variant/30 bg-surface-container-low">
-          <p>{t('APIs in catalog')}</p><strong className="text-3xl">{data ? data.apis.total.toLocaleString() : '—'}</strong>
+        <div className="p-5 rounded-2xl border border-outline-variant/30 bg-surface-container-low flex flex-col justify-between">
+          <p className="text-label-md font-semibold text-on-surface-variant uppercase">{t('APIs in catalog')}</p>
+          <strong className="text-3xl font-code-md my-1">{data ? data.apis.total.toLocaleString() : '—'}</strong>
+          <Link className="text-body-xs text-primary hover:underline" to="/provider/apis">Quản lý API →</Link>
         </div>
-        {['Usage & Gateway', 'Subscribers & Revenue'].map(label => <div key={label} className="p-5 rounded-2xl border border-outline-variant/30 bg-surface-container-low">
-          <p>{t(label)}</p><strong className="text-3xl">—</strong><p className="text-body-sm text-on-surface-variant">{t('Chưa có dữ liệu backend')}</p>
-        </div>)}
+
+        <div className="p-5 rounded-2xl border border-outline-variant/30 bg-surface-container-low flex flex-col justify-between">
+          <p className="text-label-md font-semibold text-on-surface-variant uppercase">{t('Usage & Gateway')}</p>
+          <strong className="text-3xl font-code-md my-1">
+            {data?.analytics ? `${Number(data.analytics.requests.requestCount).toLocaleString()} lượt` : '0 lượt'}
+          </strong>
+          <div className="flex items-center justify-between text-body-xs text-on-surface-variant">
+            <span>{data?.analytics?.requests.successCount || 0} thành công</span>
+            <Link className="text-primary hover:underline" to="/provider/analytics">Xem phân tích →</Link>
+          </div>
+        </div>
+
+        <div className="p-5 rounded-2xl border border-outline-variant/30 bg-surface-container-low flex flex-col justify-between">
+          <p className="text-label-md font-semibold text-on-surface-variant uppercase">{t('Subscribers & Revenue')}</p>
+          <strong className="text-3xl font-code-md my-1 text-purple-600">
+            {data?.analytics ? `${data.analytics.activeSubscribers} người dùng` : '0 người dùng'}
+          </strong>
+          <div className="flex items-center justify-between text-body-xs text-on-surface-variant">
+            <span>Gói cước hoạt động</span>
+            <Link className="text-primary hover:underline" to="/provider/subscribers">Chi tiết →</Link>
+          </div>
+        </div>
       </div>
       <section className="rounded-2xl border border-outline-variant/30 bg-surface-container-low overflow-hidden">
         <div className="p-5 flex items-center justify-between"><h2 className="text-title-lg font-bold">{t('API gần đây')}</h2>

@@ -101,15 +101,22 @@ export async function createProviderApi(
   input: ProviderApiInput,
   signal?: AbortSignal
 ): Promise<ProviderApi> {
+  const payload: Record<string, any> = {
+    name: input.name.trim(),
+    description: input.description.trim(),
+    category: input.category.trim(),
+    baseUrl: input.baseUrl.trim(),
+    tags: input.tags.map(t => t.trim()),
+  };
+  if (input.upstreamAuthType !== undefined) {
+    payload.upstreamAuthType = input.upstreamAuthType;
+    if (input.upstreamAuthHeader !== undefined) payload.upstreamAuthHeader = input.upstreamAuthHeader?.trim() || 'Authorization';
+    if (input.upstreamAuthValue !== undefined) payload.upstreamAuthValue = input.upstreamAuthValue?.trim() || null;
+  }
+
   const response = await authenticatedRequest<{ data: ProviderApi }>('/api/provider/apis', {
     method: 'POST',
-    body: JSON.stringify({
-      name: input.name.trim(),
-      description: input.description.trim(),
-      category: input.category.trim(),
-      baseUrl: input.baseUrl.trim(),
-      tags: input.tags.map(t => t.trim()),
-    }),
+    body: JSON.stringify(payload),
     signal,
   });
   return response.data;
@@ -128,17 +135,50 @@ export async function updateProviderApi(
   input: ProviderApiInput,
   signal?: AbortSignal
 ): Promise<ProviderApi> {
+  const payload: Record<string, any> = {
+    name: input.name.trim(),
+    description: input.description.trim(),
+    category: input.category.trim(),
+    baseUrl: input.baseUrl.trim(),
+    tags: input.tags.map(t => t.trim()),
+  };
+  if (input.upstreamAuthType !== undefined) {
+    payload.upstreamAuthType = input.upstreamAuthType;
+    if (input.upstreamAuthHeader !== undefined) payload.upstreamAuthHeader = input.upstreamAuthHeader?.trim() || 'Authorization';
+    if (input.upstreamAuthValue !== undefined) payload.upstreamAuthValue = input.upstreamAuthValue?.trim() || null;
+  }
+
   const response = await authenticatedRequest<{ data: ProviderApi }>(
     `/api/provider/apis/${encodeURIComponent(id)}`,
     {
       method: 'PUT',
-      body: JSON.stringify({
-        name: input.name.trim(),
-        description: input.description.trim(),
-        category: input.category.trim(),
-        baseUrl: input.baseUrl.trim(),
-        tags: input.tags.map(t => t.trim()),
-      }),
+      body: JSON.stringify(payload),
+      signal,
+    }
+  );
+  return response.data;
+}
+
+export async function updateUpstreamAuth(
+  id: string,
+  input: {
+    upstreamAuthType: 'none' | 'bearer' | 'header';
+    upstreamAuthHeader?: string | null;
+    upstreamAuthValue?: string | null;
+  },
+  signal?: AbortSignal
+): Promise<ProviderApi> {
+  const payload: Record<string, any> = {
+    upstreamAuthType: input.upstreamAuthType,
+    upstreamAuthHeader: input.upstreamAuthHeader?.trim() || 'Authorization',
+    upstreamAuthValue: input.upstreamAuthValue?.trim() || null,
+  };
+
+  const response = await authenticatedRequest<{ data: ProviderApi }>(
+    `/api/provider/apis/${encodeURIComponent(id)}/upstream-auth`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
       signal,
     }
   );
@@ -465,13 +505,14 @@ export async function getProviderDomainVerification(
 
 export async function createProviderDomainChallenge(
   apiId: string,
+  options?: { rotate?: boolean },
   signal?: AbortSignal
 ): Promise<DomainChallengeResult> {
   const response = await authenticatedRequest<{ data: DomainChallengeResult }>(
     `/api/provider/apis/${encodeURIComponent(apiId)}/domain-verification/challenge`,
     {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(options?.rotate ? { rotate: true } : {}),
       signal,
     }
   );

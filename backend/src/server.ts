@@ -45,7 +45,7 @@ if (audit) await audit.ready();
 const review = store instanceof PostgresAuthStore && audit ? new AdminReviewService(store.pool, audit) : undefined;
 if (review) await review.ready();
 const marketplace = store instanceof PostgresAuthStore ? new MarketplaceService(store.pool) : undefined;
-const redis=store instanceof PostgresAuthStore?createClient({url:process.env.REDIS_URL??'redis://127.0.0.1:6379',socket:{connectTimeout:1000,reconnectStrategy:attempt=>Math.min(2000,100*(attempt+1))},disableOfflineQueue:true}):undefined;
+const redis=store instanceof PostgresAuthStore?createClient({url:process.env.REDIS_URL??'redis://127.0.0.1:6379',socket:{connectTimeout:1000,reconnectStrategy:(attempt: number)=>Math.min(2000,100*(attempt+1))},disableOfflineQueue:true}):undefined;
 redis?.on('error',()=>{});
 void redis?.connect().catch(()=>console.error('Redis metering unavailable; Gateway fails closed'));
 const usage=store instanceof PostgresAuthStore?new UsageService(store.pool):undefined;

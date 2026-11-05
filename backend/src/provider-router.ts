@@ -22,14 +22,23 @@ export function providerRouter(service: ProviderService, authenticate: RequestHa
     keyGenerator: (_req, res) => actor(res), handler: (_req, _res, next) => next(new ApiError(429, 'DOMAIN_RATE_LIMITED', 'Too many domain verification requests')) });
   router.get('/apis/:id/domain-verification', async (req, res) => { res.json({ data: await service.domainStatus(actor(res), String(req.params.id)) }); });
   router.post('/apis/:id/domain-verification/challenge', domainLimit, async (req, res) => {
-    z.object({}).strict().parse(req.body ?? {});
-    res.status(201).json({ data: await service.domainChallenge(actor(res), String(req.params.id)) });
+    const body = z.object({ rotate: z.boolean().optional() }).strict().parse(req.body ?? {});
+    const rotate = body.rotate === true || req.query.rotate === 'true';
+    res.status(201).json({ data: await service.domainChallenge(actor(res), String(req.params.id), rotate) });
   });
   router.post('/apis/:id/domain-verification/verify', domainLimit, async (req, res) => {
     z.object({}).strict().parse(req.body ?? {});
     res.json({ data: await service.verifyDomain(actor(res), String(req.params.id)) });
   });
   router.put('/apis/:id', async (req, res) => { res.json({ data: await service.update(actor(res), String(req.params.id), providerSchemas.api.parse(req.body)) }); });
+  router.patch('/apis/:id/upstream-auth', async (req, res) => {
+    const schema = z.object({
+      upstreamAuthType: z.enum(['none', 'bearer', 'header']).default('none'),
+      upstreamAuthHeader: z.string().trim().max(100).regex(/^[A-Za-z0-9_-]+$/, 'Invalid header name').nullable().optional(),
+      upstreamAuthValue: z.string().trim().max(2000).nullable().optional()
+    });
+    res.json({ data: await service.updateUpstreamAuth(actor(res), String(req.params.id), schema.parse(req.body)) });
+  });
   router.delete('/apis/:id', async (req, res) => { await service.deleteApi(actor(res), String(req.params.id)); res.status(204).end(); });
   for (const kind of ['versions', 'endpoints', 'plans', 'documentation'] as const) {
     router.get(`/apis/:id/${kind}`, async (req, res) => { res.json({ data: await service.listChild(actor(res), String(req.params.id), kind) }); });

@@ -112,6 +112,9 @@ export const CreateApiWizardPage: React.FC = () => {
 
   // Step 2: Routing
   const [baseUrl, setBaseUrl] = useState('https://api.mycompany.io/v1');
+  const [upstreamAuthType, setUpstreamAuthType] = useState<'none' | 'bearer' | 'header'>('none');
+  const [upstreamAuthHeader, setUpstreamAuthHeader] = useState('Authorization');
+  const [upstreamAuthValue, setUpstreamAuthValue] = useState('');
 
   // Step 3: Initial Plan
   const [freeQuota, setFreeQuota] = useState('2000');
@@ -279,6 +282,9 @@ export const CreateApiWizardPage: React.FC = () => {
         setName(draft.name ?? '');
         setCategory(draft.category ?? CATEGORIES[0]);
         setBaseUrl(draft.baseUrl ?? '');
+        setUpstreamAuthType(draft.upstreamAuthType || 'none');
+        setUpstreamAuthHeader(draft.upstreamAuthHeader || 'Authorization');
+        setUpstreamAuthValue(draft.upstreamAuthValue || '');
         setTagsInput((draft.tags ?? []).join(', '));
         // The wizard keeps one description field but the API stores a single value.
         setLongDescription(draft.description ?? '');
@@ -462,6 +468,9 @@ export const CreateApiWizardPage: React.FC = () => {
             category,
             baseUrl: trimmedUrl,
             tags: tagList,
+            upstreamAuthType,
+            upstreamAuthHeader: upstreamAuthType === 'header' ? (upstreamAuthHeader.trim() || 'Authorization') : 'Authorization',
+            upstreamAuthValue: upstreamAuthType !== 'none' ? (upstreamAuthValue.trim() || null) : null,
           });
         } catch (apiErr: any) {
           if (!checkSession()) return;
@@ -549,12 +558,18 @@ export const CreateApiWizardPage: React.FC = () => {
           authoritativeTags.length !== tagList.length ||
           authoritativeTags.some((tag, idx) => tag !== tagList[idx]);
 
+        const authChanged =
+          (authoritativeApi.upstreamAuthType || 'none') !== upstreamAuthType ||
+          (authoritativeApi.upstreamAuthHeader || 'Authorization') !== (upstreamAuthType === 'header' ? (upstreamAuthHeader.trim() || 'Authorization') : 'Authorization') ||
+          (authoritativeApi.upstreamAuthValue || '') !== (upstreamAuthType !== 'none' ? upstreamAuthValue.trim() : '');
+
         const metadataChanged =
           authoritativeApi.name.trim() !== trimmedName ||
           authoritativeApi.description.trim() !== expectedDescription ||
           authoritativeApi.category !== category ||
           authoritativeApi.baseUrl.trim() !== trimmedUrl ||
-          tagsChanged;
+          tagsChanged ||
+          authChanged;
 
         if (metadataChanged) {
           await updateProviderApi(targetApiId!, {
@@ -563,6 +578,9 @@ export const CreateApiWizardPage: React.FC = () => {
             category,
             baseUrl: trimmedUrl,
             tags: tagList,
+            upstreamAuthType,
+            upstreamAuthHeader: upstreamAuthType === 'header' ? (upstreamAuthHeader.trim() || 'Authorization') : 'Authorization',
+            upstreamAuthValue: upstreamAuthType !== 'none' ? (upstreamAuthValue.trim() || null) : null,
           });
           if (!checkSession()) return;
         }
@@ -921,6 +939,81 @@ export const CreateApiWizardPage: React.FC = () => {
               <span className="text-[12px] text-on-surface-variant mt-1 block">
                 {t('Must be an HTTPS endpoint accessible to API HUB Gateway proxies (RFC1918 private loopback prohibited).')}
               </span>
+            </div>
+
+            {/* Upstream Auth Configuration for Provider */}
+            <div className="p-4 bg-surface-container rounded-xl border border-outline-variant/30 space-y-3">
+              <h4 className="font-bold text-on-surface">Xác thực máy chủ gốc (Upstream API Key / Auth)</h4>
+              <p className="text-body-sm text-on-surface-variant">
+                Nếu máy chủ gốc của bạn (ví dụ: mô hình LLM, 9router, OpenAI...) cần API Key để gọi, hệ thống Gateway sẽ tự động gắn key này khi chuyển tiếp yêu cầu từ người mua.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { value: 'none', label: 'Không xác thực' },
+                  { value: 'bearer', label: 'Bearer Token' },
+                  { value: 'header', label: 'Header tùy chỉnh' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setUpstreamAuthType(opt.value as any)}
+                    className={`py-2 px-3 text-xs font-medium rounded-lg border text-center transition-colors ${
+                      upstreamAuthType === opt.value
+                        ? 'border-primary bg-primary/10 text-primary font-semibold'
+                        : 'border-outline-variant bg-surface text-on-surface hover:bg-surface-container-high'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {upstreamAuthType === 'bearer' && (
+                <div>
+                  <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                    API Key / Token (Bearer) <span className="text-error">*</span>
+                  </label>
+                  <input
+                    type="password"
+                    value={upstreamAuthValue}
+                    onChange={(e) => setUpstreamAuthValue(e.target.value)}
+                    placeholder="VD: sk-9router-xyz hoặc token của bạn"
+                    className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                  />
+                  <span className="text-[11px] text-on-surface-variant mt-0.5 block">
+                    Gateway sẽ tự động gửi kèm: <code className="font-mono text-primary">Authorization: Bearer ...</code>
+                  </span>
+                </div>
+              )}
+
+              {upstreamAuthType === 'header' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                      Tên Header <span className="text-error">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={upstreamAuthHeader}
+                      onChange={(e) => setUpstreamAuthHeader(e.target.value)}
+                      placeholder="VD: x-api-key"
+                      className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12px] font-semibold text-on-surface block mb-1">
+                      Giá trị API Key / Header <span className="text-error">*</span>
+                    </label>
+                    <input
+                      type="password"
+                      value={upstreamAuthValue}
+                      onChange={(e) => setUpstreamAuthValue(e.target.value)}
+                      placeholder="VD: secret-api-key"
+                      className="w-full p-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface text-body-sm outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="p-4 bg-surface-container rounded-xl border border-outline-variant/30 text-body-sm text-on-surface-variant space-y-2">

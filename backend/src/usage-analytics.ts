@@ -36,7 +36,7 @@ export class UsageAnalytics {
   async summary(user: string, q: Filters) {
     const subscriptions = (
       await this.pool.query(
-        `SELECT s.id::text,s.api_id::text AS "apiId",s.status,s.quota_used::text AS "quotaUsed",s.quota_limit::text AS "quotaLimit",GREATEST(0,s.quota_limit-s.quota_used)::text AS "remainingRequests",s.current_period_start AS "periodStart",s.current_period_end AS "periodEnd" FROM subscriptions s WHERE consumer_id=$1 AND ($2::integer IS NULL OR api_id=$2) ORDER BY id DESC`,
+        `SELECT s.id::text,s.api_id::text AS "apiId",a.name AS "apiName",a.category,s.status,s.quota_used::text AS "quotaUsed",s.quota_limit::text AS "quotaLimit",GREATEST(0,s.quota_limit-s.quota_used)::text AS "remainingRequests",s.current_period_start AS "periodStart",s.current_period_end AS "periodEnd" FROM subscriptions s JOIN apis a ON a.id=s.api_id WHERE s.consumer_id=$1 AND ($2::integer IS NULL OR s.api_id=$2) ORDER BY s.id DESC`,
         [user, q.apiId ?? null],
       )
     ).rows;
@@ -74,13 +74,25 @@ export class UsageAnalytics {
       "a.provider_id IN (SELECT id FROM api_providers WHERE user_id=$1) AND ($4::integer IS NULL OR a.id=$4)";
     const requests = (
       await this.pool.query(
-        `SELECT COUNT(*)::text AS "requestCount",COUNT(*) FILTER(WHERE l.status_code<400)::text AS "successCount",COUNT(*) FILTER(WHERE l.status_code>=400)::text AS "errorCount",COALESCE(AVG(l.latency_ms),0)::float8 AS "averageLatencyMs" FROM usage_logs l JOIN apis a ON a.id=l.api_id WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1`,
+        `SELECT COUNT(*)::text AS "requestCount",
+                COUNT(*) FILTER(WHERE l.status_code<400)::text AS "successCount",
+                COUNT(*) FILTER(WHERE l.status_code>=400)::text AS "errorCount",
+                COALESCE(AVG(l.latency_ms),0)::float8 AS "averageLatencyMs",
+                COALESCE(AVG(l.upstream_latency_ms),0)::float8 AS "averageUpstreamLatencyMs",
+                COALESCE(AVG(l.gateway_overhead_ms),0)::float8 AS "averageOverheadMs",
+                COALESCE(SUM(l.response_bytes),0)::text AS "totalBytes"
+         FROM usage_logs l JOIN apis a ON a.id=l.api_id WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1`,
         params,
       )
     ).rows[0];
     const daily = (
       await this.pool.query(
-        `SELECT l.occurred_at::date AS date,COUNT(*)::text AS "requestCount" FROM usage_logs l JOIN apis a ON a.id=l.api_id WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1 GROUP BY 1 ORDER BY 1`,
+        `SELECT l.occurred_at::date AS date,
+                COUNT(*)::text AS "requestCount",
+                COUNT(*) FILTER(WHERE l.status_code<400)::text AS "successCount",
+                COUNT(*) FILTER(WHERE l.status_code>=400)::text AS "errorCount",
+                COALESCE(SUM(l.response_bytes),0)::text AS "totalBytes"
+         FROM usage_logs l JOIN apis a ON a.id=l.api_id WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1 GROUP BY 1 ORDER BY 1`,
         params,
       )
     ).rows;
@@ -96,6 +108,75 @@ export class UsageAnalytics {
         [user, q.apiId ?? null],
       )
     ).rows[0].n;
-    return { requests, daily, revenue, activeSubscribers };
+
+    const byEndpoint = (
+      await this.pool.query(
+        `SELECT COALESCE(e.path, 'Gateway') AS path,
+                COALESCE(e.method, 'POST') AS method,
+                COUNT(*)::text AS "requestCount",
+                COUNT(*) FILTER(WHERE l.status_code<400)::text AS "successCount",
+                COUNT(*) FILTER(WHERE l.status_code>=400)::text AS "errorCount",
+                COALESCE(AVG(l.latency_ms),0)::float8 AS "averageLatencyMs",
+                COALESCE(SUM(l.response_bytes),0)::text AS "totalBytes"
+         FROM usage_logs l
+         JOIN apis a ON a.id=l.api_id
+         LEFT JOIN api_endpoints e ON e.id=l.endpoint_id
+         WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1
+         GROUP BY e.path, e.method
+         ORDER BY COUNT(*) DESC`,
+        params,
+      )
+    ).rows;
+
+    const byStatusCode = (
+      await this.pool.query(
+        `SELECT l.status_code AS "statusCode", COUNT(*)::text AS count
+         FROM usage_logs l
+         JOIN apis a ON a.id=l.api_id
+         WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1
+         GROUP BY l.status_code
+         ORDER BY count DESC`,
+        params,
+      )
+    ).rows;
+
+    const byApi = (
+      await this.pool.query(
+        `SELECT a.id::text AS "apiId", a.name AS "apiName", a.category,
+                COUNT(*)::text AS "requestCount",
+                COUNT(*) FILTER(WHERE l.status_code<400)::text AS "successCount",
+                COUNT(*) FILTER(WHERE l.status_code>=400)::text AS "errorCount",
+                COALESCE(AVG(l.latency_ms),0)::float8 AS "averageLatencyMs",
+                COALESCE(SUM(l.response_bytes),0)::text AS "totalBytes"
+         FROM usage_logs l
+         JOIN apis a ON a.id=l.api_id
+         WHERE ${scope} AND l.occurred_at >= $2::date AND l.occurred_at < $3::date+1
+         GROUP BY a.id, a.name, a.category
+         ORDER BY COUNT(*) DESC`,
+        params,
+      )
+    ).rows;
+
+    const recentLogs = (
+      await this.pool.query(
+        `SELECT l.id::text, l.occurred_at AS "occurredAt", a.id::text AS "apiId", a.name AS "apiName",
+                COALESCE(e.method, 'POST') AS method,
+                COALESCE(e.path, 'Gateway') AS path,
+                l.status_code AS "statusCode",
+                l.error_code AS "errorCode",
+                l.latency_ms AS "latencyMs",
+                l.upstream_latency_ms AS "upstreamLatencyMs",
+                l.response_bytes AS "responseBytes"
+         FROM usage_logs l
+         JOIN apis a ON a.id=l.api_id
+         LEFT JOIN api_endpoints e ON e.id=l.endpoint_id
+         WHERE a.provider_id IN (SELECT id FROM api_providers WHERE user_id=$1) AND ($2::integer IS NULL OR a.id=$2)
+         ORDER BY l.occurred_at DESC
+         LIMIT 50`,
+        [user, q.apiId ?? null],
+      )
+    ).rows;
+
+    return { requests, daily, revenue, activeSubscribers, byEndpoint, byStatusCode, byApi, recentLogs };
   }
 }

@@ -60,6 +60,8 @@ export const PublishingWorkflowPage: React.FC = () => {
   const [verifyingDomain, setVerifyingDomain] = useState(false);
   const [domainMessage, setDomainMessage] = useState<string | null>(null);
   const [domainError, setDomainError] = useState<string | null>(null);
+  const [copiedChallenge, setCopiedChallenge] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
 
   const [_loadingDetails, setLoadingDetails] = useState(false);
   const [detailsFetchError, setDetailsFetchError] = useState<string | null>(null);
@@ -169,6 +171,34 @@ export const PublishingWorkflowPage: React.FC = () => {
 
         if (domainRes.status === 'fulfilled') {
           setDomainVerification(domainRes.value);
+          const domainVal = domainRes.value;
+          if (domainVal.verified) {
+            setChallengeData(null);
+            try { localStorage.removeItem(`apihub_dns_challenge_${selectedApiId}`); } catch {}
+          } else if (domainVal.challenge) {
+            setChallengeData(domainVal.challenge);
+            try { localStorage.setItem(`apihub_dns_challenge_${selectedApiId}`, JSON.stringify(domainVal.challenge)); } catch {}
+          } else {
+            let foundInLocal = false;
+            try {
+              const cached = localStorage.getItem(`apihub_dns_challenge_${selectedApiId}`);
+              if (cached) {
+                const parsed = JSON.parse(cached) as DomainChallengeResult;
+                if (parsed.hostname === domainVal.hostname && new Date(parsed.challengeExpiresAt).getTime() > Date.now()) {
+                  setChallengeData(parsed);
+                  foundInLocal = true;
+                }
+              }
+            } catch {}
+            if (!foundInLocal) {
+              createProviderDomainChallenge(selectedApiId, { rotate: false }, controller.signal)
+                .then(cRes => {
+                  setChallengeData(cRes);
+                  try { localStorage.setItem(`apihub_dns_challenge_${selectedApiId}`, JSON.stringify(cRes)); } catch {}
+                })
+                .catch(() => {});
+            }
+          }
         } else {
           setDomainVerification(null);
           failedResources.push('xác minh tên miền');
@@ -336,21 +366,35 @@ export const PublishingWorkflowPage: React.FC = () => {
     }
   };
 
-  const handleCreateChallenge = async () => {
+  const handleCreateChallenge = async (rotate = false) => {
     if (!selectedApiId || loadingChallenge) return;
     setLoadingChallenge(true);
     setDomainError(null);
     setDomainMessage(null);
+    setConfirmRotate(false);
 
     try {
-      const res = await createProviderDomainChallenge(selectedApiId);
+      const res = await createProviderDomainChallenge(selectedApiId, { rotate });
       setChallengeData(res);
-      setDomainMessage('Đã tạo mã xác thực DNS TXT. Vui lòng thêm bản ghi TXT vào cấu hình DNS của tên miền.');
+      try {
+        localStorage.setItem(`apihub_dns_challenge_${selectedApiId}`, JSON.stringify(res));
+      } catch {}
+      setDomainMessage(rotate
+        ? 'Đã đổi mã xác thực DNS TXT mới. Vui lòng cập nhật lại bản ghi TXT trong DNS của bạn.'
+        : 'Đã tạo mã xác thực DNS TXT. Mã đã được lưu cố định cho API này.');
     } catch (err) {
       setDomainError(formatProviderErrorMessage(err));
     } finally {
       setLoadingChallenge(false);
     }
+  };
+
+  const handleCopyRecordValue = (value: string) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).catch(() => {});
+    }
+    setCopiedChallenge(true);
+    setTimeout(() => setCopiedChallenge(false), 2000);
   };
 
   const handleVerifyDomain = async () => {
@@ -363,6 +407,8 @@ export const PublishingWorkflowPage: React.FC = () => {
       const res = await verifyProviderDomain(selectedApiId);
       setDomainVerification(res);
       if (res.verified) {
+        setChallengeData(null);
+        try { localStorage.removeItem(`apihub_dns_challenge_${selectedApiId}`); } catch {}
         setDomainMessage('Xác minh tên miền thành công! Quyền kiểm soát tên miền đã được phê duyệt.');
       } else {
         setDomainError('Chưa tìm thấy bản ghi DNS TXT hợp lệ hoặc bản ghi chưa phân giải. Vui lòng chờ vài phút rồi kiểm tra lại.');
@@ -711,15 +757,46 @@ export const PublishingWorkflowPage: React.FC = () => {
               <div className="flex items-center gap-2 flex-shrink-0">
                 {!isDomainVerified && (
                   <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      icon="dns"
-                      disabled={loadingChallenge}
-                      onClick={handleCreateChallenge}
-                    >
-                      {loadingChallenge ? 'Đang tạo...' : challengeData ? 'Tạo lại mã DNS TXT' : 'Lấy mã DNS TXT'}
-                    </Button>
+                    {!challengeData ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon="dns"
+                        disabled={loadingChallenge}
+                        onClick={() => handleCreateChallenge(false)}
+                      >
+                        {loadingChallenge ? 'Đang tạo...' : 'Lấy mã DNS TXT'}
+                      </Button>
+                    ) : confirmRotate ? (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={loadingChallenge}
+                          onClick={() => handleCreateChallenge(true)}
+                        >
+                          {loadingChallenge ? 'Đang đổi...' : 'Xác nhận đổi mã'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirmRotate(false)}
+                        >
+                          Hủy
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon="refresh"
+                        disabled={loadingChallenge || verifyingDomain}
+                        onClick={() => setConfirmRotate(true)}
+                        title="Đổi sang mã DNS TXT mới nếu cần"
+                      >
+                        Đổi mã DNS khác
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="primary"
@@ -753,7 +830,7 @@ export const PublishingWorkflowPage: React.FC = () => {
               <div className="p-3 bg-surface-container-high rounded-xl text-xs text-on-surface-variant flex items-start gap-2">
                 <span className="material-symbols-outlined text-[18px] text-primary flex-shrink-0 mt-0.5">info</span>
                 <span>
-                  Chưa có mã thử thách DNS cho phiên làm việc này. Nhấn <strong>"Lấy mã DNS TXT"</strong> để nhận mã bảo mật. Máy chủ chỉ trả về mã thô một lần duy nhất theo mô hình băm bảo mật SHA-256.
+                  Chưa có mã thử thách DNS cho API này. Nhấn <strong>"Lấy mã DNS TXT"</strong> để nhận mã bảo mật. Mã này sẽ được lưu cố định cho API để bạn cấu hình.
                 </span>
               </div>
             )}
@@ -762,9 +839,12 @@ export const PublishingWorkflowPage: React.FC = () => {
             {challengeData && !isDomainVerified && (
               <div className="p-4 rounded-xl bg-surface-container border border-outline-variant/40 space-y-3 mt-2">
                 <div className="flex items-center justify-between">
-                  <h5 className="text-body-xs font-bold text-on-surface uppercase tracking-wider">
-                    Hướng dẫn Cấu hình Bản ghi DNS TXT:
-                  </h5>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <h5 className="text-body-xs font-bold text-on-surface uppercase tracking-wider">
+                      Hướng dẫn Cấu hình Bản ghi DNS TXT (Mã cố định):
+                    </h5>
+                  </div>
                   <span className="text-[11px] font-mono text-on-surface-variant">
                     Hết hạn: {new Date(challengeData.challengeExpiresAt).toLocaleTimeString()}
                   </span>
@@ -786,24 +866,33 @@ export const PublishingWorkflowPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <span className="text-[11px] text-on-surface-variant block mb-1">
-                    Giá trị bản ghi (Value / Text content):
-                  </span>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[11px] text-on-surface-variant font-medium">
+                      Giá trị bản ghi (Value / Text content):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyRecordValue(challengeData.recordValue)}
+                      className="text-xs text-primary font-semibold hover:underline flex items-center gap-1 cursor-pointer bg-transparent border-0 p-0"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">
+                        {copiedChallenge ? 'check' : 'content_copy'}
+                      </span>
+                      {copiedChallenge ? 'Đã sao chép!' : 'Sao chép giá trị'}
+                    </button>
+                  </div>
                   <div className="p-2.5 rounded-lg bg-surface-container-highest font-mono text-xs text-primary font-semibold break-all border border-primary/20 select-all">
                     {challengeData.recordValue}
                   </div>
                 </div>
 
-                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-xs text-amber-700 dark:text-amber-300 space-y-1">
-                  <p className="font-semibold flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[16px]">info</span>
-                    Lưu ý bảo mật về mã xác thực DNS TXT:
+                <div className="p-3 bg-primary/10 border border-primary/20 rounded-lg text-xs text-on-surface space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5 text-primary">
+                    <span className="material-symbols-outlined text-[16px]">lock</span>
+                    Mã xác thực đã được lưu cố định:
                   </p>
-                  <p>
-                    Hệ thống chỉ lưu trữ chuỗi băm mật mã (SHA-256 hash) trên cơ sở dữ liệu. Giá trị bản ghi thô (raw token) chỉ được cung cấp một lần duy nhất lúc tạo challenge. Vui lòng sao chép ngay vào cấu hình DNS.
-                  </p>
-                  <p>
-                    Nếu làm mới trang hoặc chuyển trang, mã này sẽ không thể hiển thị lại. Nhấn <strong>"Tạo lại mã DNS TXT"</strong> để tạo challenge mới; challenge mới sẽ thay thế và vô hiệu hóa mã xác thực cũ.
+                  <p className="text-on-surface-variant">
+                    Mã thử thách trên đã được lưu và cố định cho API này. Bạn có thể thoải mái sao chép và cấu hình trên nhà cung cấp DNS mà không lo mã bị thay đổi khi tải lại trang hoặc chuyển tab. Chỉ khi nào bạn bấm <strong>"Đổi mã DNS khác"</strong> thì hệ thống mới tạo mã mới.
                   </p>
                 </div>
 

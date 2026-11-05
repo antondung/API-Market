@@ -309,8 +309,8 @@ export const ApiKeysPage: React.FC = () => {
         <div className="text-body-sm text-on-surface-variant leading-relaxed">
           <strong className="text-on-surface font-semibold">{t('Zero Plaintext Policy & Cryptographic Generation:')} </strong>
           {t('Khóa được sinh bằng 256-bit random mật mã từ máy chủ. Chuỗi secret chỉ hiển thị đúng một lần duy nhất tại thời điểm cấp phát/rotate. Máy chủ chỉ lưu bản băm SHA-256.')}
-          <span className="block mt-1 text-[12px] text-on-surface-variant/80">
-            {t('Lưu ý: API Key dùng để định danh và xác thực phạm vi API qua Gateway; quyền sử dụng gói cước nâng cao sẽ được quản lý qua Subscription Entitlement.')}
+          <span className="block mt-1 text-[12px] text-amber-700 dark:text-amber-300 font-medium">
+            {t('Lưu ý quan trọng: Nút sao chép trên thẻ bên dưới chỉ sao chép Mã định danh (Prefix - 16 ký tự), KHÔNG PHẢI toàn bộ Secret Key. Nếu bạn chưa lưu Full Key, vui lòng bấm "Xoay vòng" bên dưới để hệ thống cấp lại Secret Key mới.')}
           </span>
         </div>
       </div>
@@ -383,9 +383,14 @@ export const ApiKeysPage: React.FC = () => {
                   {/* Masked Prefix Display */}
                   <div className="p-3 bg-surface-container rounded-xl border border-outline-variant/30 my-4 flex items-center justify-between gap-2">
                     <div className="flex-1 overflow-hidden">
-                      <span className="text-[11px] uppercase font-bold text-on-surface-variant block mb-0.5">
-                        {t('Key Prefix (Định danh)')}
-                      </span>
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span className="text-[11px] uppercase font-bold text-on-surface-variant block">
+                          {t('Key Prefix (Mã định danh)')}
+                        </span>
+                        <span className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-medium">
+                          Chỉ là mã định danh Prefix
+                        </span>
+                      </div>
                       <code className="font-code-md text-code-sm text-primary font-bold block truncate tracking-wider">
                         {k.keyPrefix}••••••••
                       </code>
@@ -396,7 +401,7 @@ export const ApiKeysPage: React.FC = () => {
                         type="button"
                         onClick={() => handleCopyPrefix(k)}
                         className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors cursor-pointer"
-                        title={isCopied ? t('Đã sao chép prefix') : t('Sao chép prefix')}
+                        title={isCopied ? t('Đã sao chép mã prefix') : t('Sao chép mã định danh (Prefix 16 ký tự). Để lấy Secret Key đầy đủ, hãy bấm Xoay vòng.')}
                       >
                         <span className="material-symbols-outlined text-[18px]">
                           {isCopied ? 'check' : 'content_copy'}

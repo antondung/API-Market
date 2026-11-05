@@ -104,6 +104,18 @@ test('proxy pins the checked IP, retains TLS hostname, registered path, query an
   });
 });
 
+test('proxy attaches validated upstreamHeaders to outgoing request', async () => {
+  const t = transport(200, '{"ok":true}', { 'content-type': 'application/json' });
+  const proxy = new SafeProxy({ lookup: async () => publicAddress, request: t.factory });
+  const prepared = await proxy.prepare('https://api.example', '/weather', {
+    upstreamHeaders: { Authorization: 'Bearer sk-upstream-secret-key', 'X-Custom-Auth': 'custom-key' }
+  }, 1000);
+  const result = await proxy.execute(prepared);
+  assert.equal(result.status, 200);
+  assert.equal(t.captured[0].headers.authorization, 'Bearer sk-upstream-secret-key');
+  assert.equal(t.captured[0].headers['x-custom-auth'], 'custom-key');
+});
+
 test('proxy never follows redirects and enforces timeout and response size', async () => {
   const redirect = transport(302, '', { location: 'http://169.254.169.254' });
   const proxy = new SafeProxy({ lookup: async () => publicAddress, request: redirect.factory });

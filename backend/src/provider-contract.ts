@@ -33,7 +33,9 @@ const routes = [
   ['post', '/api/provider/apis/{id}/submit-review', '', 'Submit complete Draft'],
   ['post', '/api/provider/apis/{id}/reopen', '', 'Return rejected API to Draft'],
 ] as const;
-const schemas = Object.fromEntries(Object.entries(providerSchemas).map(([name, schema]) => {
+const { upstreamAuthType: _t, upstreamAuthHeader: _h, upstreamAuthValue: _v, ...sprint2ApiShape } = (providerSchemas.api as z.ZodObject<any>).shape;
+const sprint2Api = z.object(sprint2ApiShape).strict();
+const schemas = Object.fromEntries(Object.entries({ ...providerSchemas, api: sprint2Api }).map(([name, schema]) => {
   const { $schema, ...jsonSchema } = z.toJSONSchema(schema);
   return [name, jsonSchema];
 }));

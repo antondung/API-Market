@@ -35,4 +35,4 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 USER node
 
 # Mặc định chỉ chạy migration. Truyền --seed để thêm tài khoản demo development.
-CMD ["node", "--import", "tsx", "backend/src/database-cli.ts"]
+ENTRYPOINT ["node", "--import", "tsx", "backend/src/database-cli.ts"]

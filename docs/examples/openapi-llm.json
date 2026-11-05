@@ -1,0 +1,141 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "9Router LLM API",
+    "version": "1.0.0",
+    "description": "API tổng hợp đa mô hình ngôn ngữ lớn (LLM) hỗ trợ OpenAI, Claude, Gemini qua một cổng gateway duy nhất."
+  },
+  "servers": [
+    {
+      "url": "https://mapi.tungdota.io.vn/api/gateway/11",
+      "description": "Gateway API Hub"
+    },
+    {
+      "url": "https://9router-aws.duwn.id.vn/v1",
+      "description": "Máy chủ gốc (Upstream Origin)"
+    }
+  ],
+  "paths": {
+    "/models": {
+      "get": {
+        "summary": "Danh sách các mô hình AI",
+        "description": "Trả về danh sách tất cả các mô hình ngôn ngữ lớn (OpenAI, Claude, Gemini, DeepSeek...) đang hoạt động trên hệ thống.",
+        "operationId": "listModels",
+        "responses": {
+          "200": {
+            "description": "Lấy danh sách mô hình thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": { "type": "string", "example": "list" },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string", "example": "bot" },
+                          "object": { "type": "string", "example": "model" },
+                          "owned_by": { "type": "string", "example": "combo" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/completions": {
+      "post": {
+        "summary": "Chat Completions tương thích OpenAI",
+        "description": "Gửi prompt hội thoại để nhận phản hồi từ các mô hình AI.",
+        "operationId": "createChatCompletion",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["model", "messages"],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Tên mô hình cần gọi (ví dụ: bot, gpt, ag/gemini-3.8-flash)",
+                    "example": "bot"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "description": "Lịch sử tin nhắn hội thoại",
+                    "items": {
+                      "type": "object",
+                      "required": ["role", "content"],
+                      "properties": {
+                        "role": { "type": "string", "enum": ["system", "user", "assistant"], "example": "user" },
+                        "content": { "type": "string", "example": "Xin chào, hãy giới thiệu về bạn!" }
+                      }
+                    }
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "description": "Độ sáng tạo của câu trả lời (0.0 đến 2.0)",
+                    "example": 0.7
+                  },
+                  "max_tokens": {
+                    "type": "integer",
+                    "description": "Số lượng token tối đa trả về",
+                    "example": 2048
+                  },
+                  "stream": {
+                    "type": "boolean",
+                    "description": "Bật hoặc tắt streaming phản hồi",
+                    "example": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi hội thoại từ AI",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "example": "chatcmpl-123" },
+                    "object": { "type": "string", "example": "chat.completion" },
+                    "created": { "type": "integer", "example": 1793850804 },
+                    "model": { "type": "string", "example": "bot" },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": { "type": "integer", "example": 0 },
+                          "message": {
+                            "type": "object",
+                            "properties": {
+                              "role": { "type": "string", "example": "assistant" },
+                              "content": { "type": "string", "example": "Chào bạn, tôi là trợ lý ảo AI!" }
+                            }
+                          },
+                          "finish_reason": { "type": "string", "example": "stop" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+

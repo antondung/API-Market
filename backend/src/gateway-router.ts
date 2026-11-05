@@ -34,7 +34,10 @@ export function gatewayRouter(service: GatewayService) {
       // The id reaches an INTEGER column inside the key authenticator, so it is validated here
       // rather than letting PostgreSQL reject it as a 500.
       const apiId = marketplaceId.parse(first(req.params.apiId));
-      const result = await service.forward(first(req.header('x-api-key')), apiId, {
+      const authHeader = req.header('authorization');
+      const bearerMatch = authHeader ? /^Bearer\s+(.+)$/i.exec(authHeader.trim()) : null;
+      const apiKey = (first(req.header('x-api-key')) || bearerMatch?.[1] || '').trim();
+      const result = await service.forward(apiKey, apiId, {
         method: req.method,
         path: rest ? `/${rest}` : '/',
         query: queryMap(req.query as Record<string, unknown>),
@@ -51,7 +54,7 @@ export function gatewayRouter(service: GatewayService) {
     } catch (error) { next(error); }
   };
 
-  const raw = express.raw({ type: '*/*', limit: '2mb' });
+  const raw = express.raw({ type: '*/*', limit: '10mb' });
   router.all('/:apiId/*rest', raw, forward);
   router.all('/:apiId', raw, forward);
 
