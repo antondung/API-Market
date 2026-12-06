@@ -1,0 +1,85 @@
+# Isolated local acceptance environment. Never use demo seeds in production.
+name: api-market-audit
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD:?Set AUDIT_DB_PASSWORD}
+      POSTGRES_DB: api_market_audit
+    ports:
+      - "127.0.0.1:25432:5432"
+    volumes:
+      - audit-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d api_market_audit"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.migrate
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:${AUDIT_DB_PASSWORD}@postgres:5432/api_market_audit
+    depends_on:
+      postgres:
+        condition: service_healthy
+  backend:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      NODE_ENV: development
+      AUTH_STORE: postgres
+      DATABASE_URL: postgresql://postgres:${AUDIT_DB_PASSWORD}@postgres:5432/api_market_audit
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${AUDIT_JWT_SECRET:?Set AUDIT_JWT_SECRET}
+      HOST: 0.0.0.0
+      PORT: 3000
+      CORS_ORIGINS: http://localhost:15173,http://127.0.0.1:15173,https://mapi.tungdota.io.vn
+    ports:
+      - "127.0.0.1:13000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  frontend:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    ports:
+      - "127.0.0.1:15173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  audit-postgres:

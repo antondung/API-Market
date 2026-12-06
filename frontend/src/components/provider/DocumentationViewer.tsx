@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { MethodBadge, Badge } from '../ui/Badge';
 import type { ProviderDocumentation } from '../../services/providerTypes';
 import type { HttpMethod } from '../../services/providerTypes';
@@ -6,17 +6,111 @@ import type { HttpMethod } from '../../services/providerTypes';
 interface DocumentationViewerProps {
   doc: ProviderDocumentation;
   apiName?: string;
+  apiId?: string | number;
   baseUrl?: string;
 }
 
 type SectionKey = 'overview' | 'auth' | 'endpoints' | 'parameters' | 'request' | 'response' | 'errors';
 
-export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, apiName, baseUrl }) => {
+export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, apiName, apiId, baseUrl }) => {
   const [activeSection, setActiveSection] = useState<SectionKey>('overview');
+  const [showUpstream, setShowUpstream] = useState<boolean>(false);
+  const [copiedText, setCopiedText] = useState<string | null>(null);
+
+  const copyToClipboard = (text: string) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedText(text);
+    setTimeout(() => {
+      setCopiedText(current => (current === text ? null : current));
+    }, 2000);
+  };
 
   const content = doc.content || {};
   const info = content.info || {};
-  const servers = content.servers || (baseUrl ? [{ url: baseUrl }] : []);
+  const rawServers: Array<{ url: string; description?: string }> = Array.isArray(content.servers)
+    ? content.servers
+    : (baseUrl ? [{ url: baseUrl }] : []);
+
+  const effectiveApiId = apiId || doc.apiId;
+
+  const defaultOrigin = typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'https://api.apihub.vn';
+
+  const isGatewayServer = (srv: { url?: string; description?: string }) => {
+    const desc = (srv.description || '').toLowerCase();
+    const url = (srv.url || '').toLowerCase();
+    return url.includes('/api/gateway') || /gateway|cổng|api hub/i.test(desc);
+  };
+
+  const isUpstreamServer = (
+    srv: { url?: string; description?: string },
+    allServers: Array<{ url: string; description?: string }>
+  ) => {
+    const desc = (srv.description || '').toLowerCase();
+    const url = (srv.url || '').toLowerCase();
+    if (/upstream|origin|máy chủ gốc|server gốc|gốc/i.test(desc) || /upstream|origin/i.test(url)) {
+      return true;
+    }
+    const isGw = isGatewayServer(srv);
+    const hasGw = allServers.some(isGatewayServer);
+    return !isGw && hasGw;
+  };
+
+  const hasExplicitGateway = rawServers.some(isGatewayServer);
+
+  const servers = useMemo(() => {
+    if (!hasExplicitGateway && effectiveApiId) {
+      const syntheticGateway = {
+        url: `${defaultOrigin}/api/gateway/${effectiveApiId}`,
+        description: 'Gateway API Hub (Khuyên dùng)',
+      };
+      return [
+        syntheticGateway,
+        ...rawServers.map(s => ({
+          ...s,
+          description: s.description || 'Máy chủ gốc (Upstream Origin)',
+        })),
+      ];
+    }
+    return rawServers;
+  }, [rawServers, hasExplicitGateway, effectiveApiId, defaultOrigin]);
+
+  const gatewayServers = useMemo(() => servers.filter(isGatewayServer), [servers]);
+  const upstreamServers = useMemo(() => servers.filter(s => isUpstreamServer(s, servers)), [servers]);
+  const otherServers = useMemo(() => servers.filter(s => !isGatewayServer(s) && !isUpstreamServer(s, servers)), [servers]);
+  const hasUpstream = upstreamServers.length > 0;
+
+  const gatewayBaseUrl = useMemo(() => {
+    const gw = gatewayServers[0];
+    if (gw?.url) return gw.url.replace(/\/+$/, '');
+    if (effectiveApiId) return `${defaultOrigin}/api/gateway/${effectiveApiId}`;
+    if (baseUrl) return baseUrl.replace(/\/+$/, '');
+    if (servers[0]?.url) return servers[0].url.replace(/\/+$/, '');
+    return '';
+  }, [gatewayServers, effectiveApiId, defaultOrigin, baseUrl, servers]);
+
+  const upstreamBaseUrl = useMemo(() => {
+    const up = upstreamServers[0];
+    if (up?.url) return up.url.replace(/\/+$/, '');
+    if (baseUrl && !baseUrl.includes('/api/gateway')) return baseUrl.replace(/\/+$/, '');
+    return '';
+  }, [upstreamServers, baseUrl]);
+
+  const buildEndpointUrl = (path: string): string => {
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    if (!gatewayBaseUrl) return cleanPath;
+    return `${gatewayBaseUrl}${cleanPath}`;
+  };
+
+  const buildUpstreamUrl = (path: string): string => {
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    if (!upstreamBaseUrl) return cleanPath;
+    return `${upstreamBaseUrl}${cleanPath}`;
+  };
+
   const paths = content.paths || {};
   const components = content.components || {};
   const securitySchemes = components.securitySchemes || content.securityDefinitions || {};
@@ -125,30 +219,198 @@ export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, a
             </div>
 
             <div>
-              <h3 className="text-title-md font-bold text-on-surface mb-3 flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[20px]">dns</span>
-                Máy chủ Base Servers
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <h3 className="text-title-md font-bold text-on-surface flex items-center gap-2">
+                  <span className="material-symbols-outlined text-primary text-[20px]">dns</span>
+                  Máy chủ Base Servers
+                </h3>
+                {hasUpstream && (
+                  <button
+                    type="button"
+                    onClick={() => setShowUpstream(prev => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-body-xs font-semibold border transition-all cursor-pointer ${
+                      showUpstream
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                        : 'bg-surface-container-high border-outline-variant/30 text-on-surface hover:bg-surface-container-highest'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      {showUpstream ? 'visibility_off' : 'visibility'}
+                    </span>
+                    <span>{showUpstream ? 'Ẩn máy chủ gốc (Upstream Origin)' : 'Hiện máy chủ gốc (Upstream Origin)'}</span>
+                  </button>
+                )}
+              </div>
+
               {servers.length === 0 ? (
                 <p className="text-body-sm text-on-surface-variant">Không có máy chủ nào được khai báo.</p>
               ) : (
                 <div className="space-y-2">
-                  {servers.map((srv: any, idx: number) => (
+                  {/* Gateway Servers & Regular Servers */}
+                  {[...gatewayServers, ...otherServers].map((srv: any, idx: number) => (
                     <div
-                      key={idx}
-                      className="p-3 rounded-xl bg-surface-container border border-outline-variant/30 flex items-center justify-between"
+                      key={`gw-${idx}`}
+                      className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/30 flex flex-wrap items-center justify-between gap-3"
                     >
-                      <span className="font-mono text-primary font-semibold text-body-sm">
-                        {srv.url}
-                      </span>
-                      {srv.description && (
-                        <span className="text-body-xs text-on-surface-variant">{srv.description}</span>
-                      )}
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="font-mono text-primary font-bold text-body-sm truncate select-all">
+                          {srv.url}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(srv.url)}
+                          title={copiedText === srv.url ? 'Đã sao chép' : 'Sao chép URL Gateway'}
+                          className="p-1 rounded text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors shrink-0 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">
+                            {copiedText === srv.url ? 'check' : 'content_copy'}
+                          </span>
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {srv.description && (
+                          <span className="text-body-xs font-medium px-2.5 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20">
+                            {srv.description}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(srv.url)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-semibold bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface transition-colors cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">
+                            {copiedText === srv.url ? 'check' : 'content_copy'}
+                          </span>
+                          <span>{copiedText === srv.url ? 'Đã chép' : 'Sao chép'}</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
+
+                  {/* Upstream Origin Servers */}
+                  {hasUpstream && (
+                    showUpstream ? (
+                      upstreamServers.map((srv: any, idx: number) => (
+                        <div
+                          key={`up-${idx}`}
+                          className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className="font-mono text-amber-800 dark:text-amber-300 font-semibold text-body-sm truncate select-all">
+                              {srv.url}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(srv.url)}
+                              title={copiedText === srv.url ? 'Đã sao chép' : 'Sao chép URL máy chủ gốc'}
+                              className="p-1 rounded text-amber-700 dark:text-amber-400 hover:bg-amber-500/15 transition-colors shrink-0 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">
+                                {copiedText === srv.url ? 'check' : 'content_copy'}
+                              </span>
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                              {srv.description || 'Máy chủ gốc (Upstream Origin)'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(srv.url)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-semibold bg-amber-500/15 hover:bg-amber-500 hover:text-white text-amber-800 dark:text-amber-200 transition-colors cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">
+                                {copiedText === srv.url ? 'check' : 'content_copy'}
+                              </span>
+                              <span>{copiedText === srv.url ? 'Đã chép' : 'Sao chép'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowUpstream(false)}
+                              title="Ẩn máy chủ gốc"
+                              className="p-1 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">visibility_off</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="p-3 rounded-xl bg-surface-container/60 border border-dashed border-outline-variant/40 flex flex-wrap items-center justify-between gap-2 text-body-xs text-on-surface-variant">
+                        <div className="flex items-center gap-2">
+                          <span className="material-symbols-outlined text-outline text-[18px]">shield</span>
+                          <span>Máy chủ gốc (Upstream Origin) đang được ẩn. Sử dụng cổng Gateway để gọi API.</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowUpstream(true)}
+                          className="text-primary hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">visibility</span>
+                          Hiện máy chủ gốc
+                        </button>
+                      </div>
+                    )
+                  )}
                 </div>
               )}
             </div>
+
+            {/* URL gọi chuẩn cho từng API ngay tại Tổng quan */}
+            {extractedEndpoints.length > 0 && (
+              <div className="pt-2 border-t border-outline-variant/20">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-title-md font-bold text-on-surface flex items-center gap-2">
+                    <span className="material-symbols-outlined text-primary text-[20px]">link</span>
+                    URL Chuẩn Từng Loại API Để Copy Luôn ({extractedEndpoints.length})
+                  </h3>
+                  <span className="text-body-xs text-on-surface-variant">
+                    Cổng Gateway chính thức
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {extractedEndpoints.map((ep, idx) => {
+                    const canonicalUrl = buildEndpointUrl(ep.path);
+                    return (
+                      <div
+                        key={`overview-ep-${idx}`}
+                        className="p-3 rounded-xl bg-surface-container border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-primary/40 transition-colors"
+                      >
+                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                          <MethodBadge method={ep.method} />
+                          <div className="flex-1 min-w-0">
+                            <span className="font-mono text-primary font-bold text-body-sm block truncate select-all" title={canonicalUrl}>
+                              {canonicalUrl}
+                            </span>
+                            {ep.summary && (
+                              <span className="text-body-xs text-on-surface-variant truncate block">
+                                {ep.summary}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <code className="text-[11px] font-mono text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded">
+                            {ep.path}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(canonicalUrl)}
+                            title="Sao chép URL chuẩn để gọi API"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-on-primary text-primary text-body-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">
+                              {copiedText === canonicalUrl ? 'check' : 'content_copy'}
+                            </span>
+                            <span>{copiedText === canonicalUrl ? 'Đã sao chép' : 'Sao chép URL'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {info.contact && (
               <div className="pt-4 border-t border-outline-variant/20 text-body-xs text-on-surface-variant space-y-1">
@@ -211,7 +473,7 @@ export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, a
             <div className="border-b border-outline-variant/30 pb-4">
               <h2 className="text-headline-md font-bold text-on-surface">Danh sách Tuyến đường (Endpoints)</h2>
               <p className="text-body-sm text-on-surface-variant mt-1">
-                Toàn bộ {extractedEndpoints.length} thao tác HTTP được khai báo trong OpenAPI specification.
+                Toàn bộ {extractedEndpoints.length} thao tác HTTP được khai báo trong OpenAPI specification kèm URL gọi chuẩn.
               </p>
             </div>
 
@@ -220,35 +482,64 @@ export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, a
                 <p className="text-body-sm text-on-surface-variant">Không tìm thấy Endpoint nào trong đặc tả này.</p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {extractedEndpoints.map((ep, idx) => (
-                  <div
-                    key={idx}
-                    className="p-4 rounded-xl border border-outline-variant/30 bg-surface-container hover:border-primary/40 transition-colors space-y-2"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-3 font-mono">
-                        <MethodBadge method={ep.method} />
-                        <span className="font-bold text-on-surface text-body-sm">{ep.path}</span>
-                      </div>
-                      {ep.tags && ep.tags.length > 0 && (
-                        <div className="flex items-center gap-1">
-                          {ep.tags.map(t => (
-                            <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
-                              {t}
+              <div className="space-y-4">
+                {extractedEndpoints.map((ep, idx) => {
+                  const canonicalUrl = buildEndpointUrl(ep.path);
+                  return (
+                    <div
+                      key={idx}
+                      className="p-5 rounded-xl border border-outline-variant/30 bg-surface-container hover:border-primary/40 transition-colors space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                          <MethodBadge method={ep.method} />
+                          <div className="flex items-center gap-2 flex-1 min-w-0 bg-surface-container-high px-3 py-1.5 rounded-xl border border-outline-variant/30">
+                            <span className="font-mono font-bold text-primary text-body-sm truncate select-all" title={canonicalUrl}>
+                              {canonicalUrl}
                             </span>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(canonicalUrl)}
+                              title={copiedText === canonicalUrl ? 'Đã sao chép URL' : 'Sao chép URL chuẩn để gọi API'}
+                              className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-highest hover:bg-primary hover:text-on-primary text-on-surface-variant text-[12px] font-sans font-semibold transition-colors shrink-0 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">
+                                {copiedText === canonicalUrl ? 'check' : 'content_copy'}
+                              </span>
+                              <span>{copiedText === canonicalUrl ? 'Đã sao chép' : 'Sao chép URL'}</span>
+                            </button>
+                          </div>
                         </div>
+                        {ep.tags && ep.tags.length > 0 && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {ep.tags.map(t => (
+                              <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-body-xs text-on-surface-variant">
+                        <span className="text-outline">Tuyến đường:</span>
+                        <code className="font-mono font-bold text-on-surface bg-surface-container-high px-2 py-0.5 rounded">{ep.path}</code>
+                        {showUpstream && upstreamBaseUrl && (
+                          <span className="text-amber-700 dark:text-amber-400 font-mono text-[11px] ml-2">
+                            (Máy chủ gốc: {buildUpstreamUrl(ep.path)})
+                          </span>
+                        )}
+                      </div>
+
+                      {ep.summary && (
+                        <p className="text-body-sm text-on-surface font-medium">{ep.summary}</p>
+                      )}
+                      {ep.description && ep.description !== ep.summary && (
+                        <p className="text-body-xs text-on-surface-variant">{ep.description}</p>
                       )}
                     </div>
-                    {ep.summary && (
-                      <p className="text-body-sm text-on-surface font-medium">{ep.summary}</p>
-                    )}
-                    {ep.description && ep.description !== ep.summary && (
-                      <p className="text-body-xs text-on-surface-variant">{ep.description}</p>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -274,42 +565,60 @@ export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, a
               <div className="space-y-6">
                 {extractedEndpoints
                   .filter(e => e.parameters && e.parameters.length > 0)
-                  .map((ep, idx) => (
-                    <div key={idx} className="border border-outline-variant/30 rounded-xl overflow-hidden bg-surface-container">
-                      <div className="p-3 bg-surface-container-high flex items-center gap-2 font-mono text-body-xs border-b border-outline-variant/20">
-                        <MethodBadge method={ep.method} />
-                        <span className="font-semibold text-on-surface">{ep.path}</span>
-                      </div>
-                      <table className="w-full text-left text-body-xs">
-                        <thead className="bg-surface-container text-on-surface-variant uppercase text-[10px] border-b border-outline-variant/10">
-                          <tr>
-                            <th className="px-4 py-2">Tên</th>
-                            <th className="px-4 py-2">Vị trí</th>
-                            <th className="px-4 py-2">Kiểu</th>
-                            <th className="px-4 py-2">Bắt buộc</th>
-                            <th className="px-4 py-2">Mô tả</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-outline-variant/10 font-mono">
-                          {ep.parameters!.map((param: any, pIdx: number) => (
-                            <tr key={pIdx}>
-                              <td className="px-4 py-2 font-bold text-primary">{param.name}</td>
-                              <td className="px-4 py-2 text-on-surface-variant">{param.in}</td>
-                              <td className="px-4 py-2 text-on-surface-variant">{param.schema?.type || param.type || 'string'}</td>
-                              <td className="px-4 py-2">
-                                {param.required ? (
-                                  <span className="text-error font-semibold font-sans">Bắt buộc</span>
-                                ) : (
-                                  <span className="text-outline font-sans">Tùy chọn</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2 text-on-surface font-sans">{param.description || '-'}</td>
+                  .map((ep, idx) => {
+                    const canonicalUrl = buildEndpointUrl(ep.path);
+                    return (
+                      <div key={idx} className="border border-outline-variant/30 rounded-xl overflow-hidden bg-surface-container">
+                        <div className="p-3 bg-surface-container-high flex flex-wrap items-center justify-between gap-2 font-mono text-body-xs border-b border-outline-variant/20">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <MethodBadge method={ep.method} />
+                            <span className="font-bold text-primary truncate select-all">{canonicalUrl}</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-on-surface-variant text-[11px]">{ep.path}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(canonicalUrl)}
+                              className="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+                              title="Sao chép URL chuẩn"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">
+                                {copiedText === canonicalUrl ? 'check' : 'content_copy'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                        <table className="w-full text-left text-body-xs">
+                          <thead className="bg-surface-container text-on-surface-variant uppercase text-[10px] border-b border-outline-variant/10">
+                            <tr>
+                              <th className="px-4 py-2">Tên</th>
+                              <th className="px-4 py-2">Vị trí</th>
+                              <th className="px-4 py-2">Kiểu</th>
+                              <th className="px-4 py-2">Bắt buộc</th>
+                              <th className="px-4 py-2">Mô tả</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
+                          </thead>
+                          <tbody className="divide-y divide-outline-variant/10 font-mono">
+                            {ep.parameters!.map((param: any, pIdx: number) => (
+                              <tr key={pIdx}>
+                                <td className="px-4 py-2 font-bold text-primary">{param.name}</td>
+                                <td className="px-4 py-2 text-on-surface-variant">{param.in}</td>
+                                <td className="px-4 py-2 text-on-surface-variant">{param.schema?.type || param.type || 'string'}</td>
+                                <td className="px-4 py-2">
+                                  {param.required ? (
+                                    <span className="text-error font-semibold font-sans">Bắt buộc</span>
+                                  ) : (
+                                    <span className="text-outline font-sans">Tùy chọn</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2 text-on-surface font-sans">{param.description || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </div>
@@ -335,17 +644,35 @@ export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, a
               <div className="space-y-6">
                 {extractedEndpoints
                   .filter(e => e.requestBody)
-                  .map((ep, idx) => (
-                    <div key={idx} className="border border-outline-variant/30 rounded-xl p-4 bg-surface-container space-y-3">
-                      <div className="flex items-center gap-2 font-mono text-body-xs">
-                        <MethodBadge method={ep.method} />
-                        <span className="font-semibold text-on-surface">{ep.path}</span>
+                  .map((ep, idx) => {
+                    const canonicalUrl = buildEndpointUrl(ep.path);
+                    return (
+                      <div key={idx} className="border border-outline-variant/30 rounded-xl p-4 bg-surface-container space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-body-xs">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <MethodBadge method={ep.method} />
+                            <span className="font-bold text-primary truncate select-all">{canonicalUrl}</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-on-surface-variant text-[11px]">{ep.path}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(canonicalUrl)}
+                              className="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+                              title="Sao chép URL chuẩn"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">
+                                {copiedText === canonicalUrl ? 'check' : 'content_copy'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                        <pre className="p-3 rounded-lg bg-surface-container-high text-on-surface font-mono text-body-xs overflow-x-auto max-h-60">
+                          {JSON.stringify(ep.requestBody, null, 2)}
+                        </pre>
                       </div>
-                      <pre className="p-3 rounded-lg bg-surface-container-high text-on-surface font-mono text-body-xs overflow-x-auto max-h-60">
-                        {JSON.stringify(ep.requestBody, null, 2)}
-                      </pre>
-                    </div>
-                  ))}
+                    );
+                  })}
               </div>
             )}
           </div>
@@ -369,39 +696,57 @@ export const DocumentationViewer: React.FC<DocumentationViewerProps> = ({ doc, a
               </div>
             ) : (
               <div className="space-y-6">
-                {extractedEndpoints.map((ep, idx) => (
-                  <div key={idx} className="border border-outline-variant/30 rounded-xl p-4 bg-surface-container space-y-3">
-                    <div className="flex items-center gap-2 font-mono text-body-xs">
-                      <MethodBadge method={ep.method} />
-                      <span className="font-semibold text-on-surface">{ep.path}</span>
-                    </div>
-                    <div className="space-y-2">
-                      {Object.entries(ep.responses || {}).map(([statusCode, resObj]: [string, any]) => (
-                        <div key={statusCode} className="p-3 rounded-lg bg-surface-container-high border border-outline-variant/20 space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`font-mono font-bold text-body-xs px-2 py-0.5 rounded ${
-                                statusCode.startsWith('2')
-                                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                                  : statusCode.startsWith('4')
-                                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
-                                  : 'bg-error-container/40 text-error'
-                              }`}
-                            >
-                              HTTP {statusCode}
-                            </span>
-                            <span className="text-body-xs text-on-surface font-medium">{resObj?.description || 'Response'}</span>
-                          </div>
-                          {resObj?.content && (
-                            <pre className="mt-2 text-[11px] font-mono p-2 rounded bg-surface text-on-surface overflow-x-auto max-h-40">
-                              {JSON.stringify(resObj.content, null, 2)}
-                            </pre>
-                          )}
+                {extractedEndpoints.map((ep, idx) => {
+                  const canonicalUrl = buildEndpointUrl(ep.path);
+                  return (
+                    <div key={idx} className="border border-outline-variant/30 rounded-xl p-4 bg-surface-container space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-body-xs">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <MethodBadge method={ep.method} />
+                          <span className="font-bold text-primary truncate select-all">{canonicalUrl}</span>
                         </div>
-                      ))}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-on-surface-variant text-[11px]">{ep.path}</span>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(canonicalUrl)}
+                            className="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+                            title="Sao chép URL chuẩn"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">
+                              {copiedText === canonicalUrl ? 'check' : 'content_copy'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        {Object.entries(ep.responses || {}).map(([statusCode, resObj]: [string, any]) => (
+                          <div key={statusCode} className="p-3 rounded-lg bg-surface-container-high border border-outline-variant/20 space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-mono font-bold text-body-xs px-2 py-0.5 rounded ${
+                                  statusCode.startsWith('2')
+                                    ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                                    : statusCode.startsWith('4')
+                                    ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                                    : 'bg-error-container/40 text-error'
+                                }`}
+                              >
+                                HTTP {statusCode}
+                              </span>
+                              <span className="text-body-xs text-on-surface font-medium">{resObj?.description || 'Response'}</span>
+                            </div>
+                            {resObj?.content && (
+                              <pre className="mt-2 text-[11px] font-mono p-2 rounded bg-surface text-on-surface overflow-x-auto max-h-40">
+                                {JSON.stringify(resObj.content, null, 2)}
+                              </pre>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

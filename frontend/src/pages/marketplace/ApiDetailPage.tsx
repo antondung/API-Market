@@ -188,6 +188,20 @@ export const ApiDetailPage: React.FC = () => {
     };
   }, [api, selectedVersionId]);
 
+  const getFullGatewayUrl = (endpointPath: string): string => {
+    if (!api) return endpointPath;
+    const docServers = Array.isArray(currentDoc?.content?.servers) ? currentDoc.content.servers : [];
+    const gwServer = docServers.find((s: any) =>
+      (s.url || '').includes('/api/gateway') || /gateway|cổng/i.test(s.description || '')
+    );
+    const cleanPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+    if (gwServer?.url) {
+      return `${gwServer.url.replace(/\/+$/, '')}${cleanPath}`;
+    }
+    const cleanBase = (snippetBaseUrl || '').replace(/\/+$/, '');
+    return `${cleanBase}/api/gateway/${api.id}${cleanPath}`;
+  };
+
   // Handle Loading Skeleton
   if (isLoading) {
     return (
@@ -544,24 +558,34 @@ export const ApiDetailPage: React.FC = () => {
               </p>
             </div>
           ) : (
-            currentEndpoints.map((ep: MarketplaceEndpoint) => (
+            currentEndpoints.map((ep: MarketplaceEndpoint) => {
+              const fullGatewayUrl = getFullGatewayUrl(ep.path);
+              return (
               <div key={ep.id} className="bg-surface-container-low border border-outline-variant/30 rounded-2xl p-6 shadow-sm">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-                  <div className="flex items-center gap-3">
-                    <MethodBadge method={ep.method as any} />
-                    <span className="font-code-md font-bold text-on-surface text-body-lg">
-                      {ep.path}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPath(ep.path)}
-                      title={copiedPath === ep.path ? t('Đã sao chép') : t('Sao chép đường dẫn')}
-                      className="p-1 rounded-md text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">
-                        {copiedPath === ep.path ? 'check' : 'content_copy'}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <MethodBadge method={ep.method as any} />
+                      <span className="font-code-md font-bold text-on-surface text-body-sm">
+                        {ep.path}
                       </span>
-                    </button>
+                    </div>
+                    <div className="flex items-center gap-2 bg-surface-container px-3 py-1.5 rounded-xl border border-outline-variant/30 flex-1 min-w-0">
+                      <span className="font-code-md font-bold text-primary text-body-sm truncate select-all" title={fullGatewayUrl}>
+                        {fullGatewayUrl}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPath(fullGatewayUrl)}
+                        title={copiedPath === fullGatewayUrl ? t('Đã sao chép') : t('Sao chép URL chuẩn để gọi API')}
+                        className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary hover:text-on-primary text-primary text-[12px] font-sans font-semibold transition-colors shrink-0 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">
+                          {copiedPath === fullGatewayUrl ? 'check' : 'content_copy'}
+                        </span>
+                        <span>{copiedPath === fullGatewayUrl ? t('Đã chép') : t('Chép URL')}</span>
+                      </button>
+                    </div>
                   </div>
                   <Button
                     variant="secondary"
@@ -633,7 +657,8 @@ export const ApiDetailPage: React.FC = () => {
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -645,6 +670,8 @@ export const ApiDetailPage: React.FC = () => {
             <DocumentationViewer
               doc={currentDoc}
               apiName={api.name}
+              apiId={api.id}
+              baseUrl={snippetBaseUrl}
             />
           ) : (
             <div className="bg-surface-container-low border border-dashed border-outline-variant/40 rounded-2xl p-16 text-center">
