@@ -191,7 +191,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({ children }) =>
             {sidebarOpen && (
               <div className="flex-1 min-w-0">
                 <p className="text-body-sm font-medium text-on-surface truncate">{userName}</p>
-                <p className="text-[11px] font-code-sm text-on-surface-variant truncate uppercase">{role}</p>
+                <p className="text-[11px] leading-normal font-medium text-on-surface-variant truncate uppercase mt-0.5">{role === "ADMIN" ? t("System Administrator") : role === "API_PROVIDER" ? t("API Provider") : t("Developer")}</p>
               </div>
             )}
           </div>
