@@ -582,6 +582,7 @@ export const OpenApiImportPage: React.FC = () => {
               <DocumentationViewer
                 doc={documentations[selectedDocIndex] || documentations[0]}
                 apiName={selectedApi?.name}
+                apiId={selectedApi?.id}
                 baseUrl={selectedApi?.baseUrl}
               />
             </div>

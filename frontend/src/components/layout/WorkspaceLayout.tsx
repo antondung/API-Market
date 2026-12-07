@@ -73,6 +73,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({ children }) =>
     { label: t('API Keys'), path: '/dashboard/keys', icon: 'key' },
     { label: t('Usage & Quota'), path: '/dashboard/usage', icon: 'bar_chart' },
     { label: t('Cost Guard'), path: '/dashboard/cost-guard', icon: 'shield_with_heart' },
+    { label: t('Recommendations'), path: '/dashboard/recommendations', icon: 'auto_awesome' },
     { label: t('Request History'), path: '/dashboard/requests', icon: 'history' },
     { label: t('Account & Settings'), path: '/dashboard/settings', icon: 'settings' }
   ];
@@ -120,24 +121,36 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({ children }) =>
         }`}
       >
         {/* Brand */}
-        <div className="h-16 px-5 flex items-center justify-between border-b border-outline-variant/20">
-          <Link to="/marketplace" className="flex items-center gap-3 overflow-hidden">
+        <div
+          className={`border-b border-outline-variant/20 transition-all ${
+            sidebarOpen
+              ? 'h-16 px-5 flex items-center justify-between'
+              : 'py-3 px-2 flex flex-col items-center gap-2'
+          }`}
+        >
+          <Link
+            to="/marketplace"
+            title="API HUB"
+            className={`flex items-center overflow-hidden ${sidebarOpen ? 'gap-3 min-w-0' : 'justify-center'}`}
+          >
             <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-on-primary flex-shrink-0 shadow-sm">
               <span className="material-symbols-outlined text-[20px]">hub</span>
             </div>
             {sidebarOpen && (
-              <div className="flex flex-col">
-                <span className="text-headline-sm font-headline-sm font-bold text-primary leading-none">API HUB</span>
-                <span className="text-[10px] uppercase font-semibold text-on-surface-variant/70 tracking-wider">
+              <div className="flex flex-col min-w-0">
+                <span className="text-headline-sm font-headline-sm font-bold text-primary leading-none truncate">API HUB</span>
+                <span className="text-[10px] uppercase font-semibold text-on-surface-variant/70 tracking-wider truncate mt-0.5">
                   {getActiveWorkspaceKey().toUpperCase()}
                 </span>
               </div>
             )}
           </Link>
           <button
+            type="button"
             onClick={() => setSidebarOpen(!sidebarOpen)}
             aria-label={sidebarOpen ? t('Thu gọn menu') : t('Mở rộng menu')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors"
+            title={sidebarOpen ? t('Thu gọn menu') : t('Mở rộng menu')}
+            className="w-9 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors flex-shrink-0"
           >
             <span className="material-symbols-outlined text-[20px]">
               {sidebarOpen ? 'menu_open' : 'menu'}
@@ -153,7 +166,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({ children }) =>
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex items-center px-3.5 py-2.5 rounded-xl transition-all text-body-sm ${
+                className={`flex items-center py-2.5 rounded-xl transition-all text-body-sm ${sidebarOpen ? 'px-3.5' : 'px-0 justify-center'} ${
                   isActive
                     ? 'bg-primary-container text-on-primary-container font-semibold shadow-sm'
                     : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
@@ -171,7 +184,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({ children }) =>
 
         {/* Bottom role indicator & switch */}
         <div className="p-3 border-t border-outline-variant/20 bg-surface-container-low/50">
-          <div className="flex items-center gap-3 px-2 py-2 rounded-xl bg-surface-container-high">
+          <div className={`flex items-center rounded-xl bg-surface-container-high ${sidebarOpen ? "gap-3 px-2.5 py-2" : "justify-center py-2 px-0"}`} title={!sidebarOpen ? `${userName} (${role})` : undefined}>
             <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary flex-shrink-0">
               <span className="material-symbols-outlined text-[16px]">person</span>
             </div>
