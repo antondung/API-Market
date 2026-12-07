@@ -7,7 +7,7 @@ function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())} Â· ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} · ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
 function subStatusPill(status: string, label: string) {
@@ -132,7 +132,7 @@ export const SubscriptionMonitoringPage: React.FC = () => {
           </h1>
           <p className="mt-1 text-body-md text-on-surface-variant max-w-3xl">
             {t(
-              "Dá»¯ liá»‡u trá»±c tiáº¿p tá»« backend. ÄÃ¬nh chá»‰, má»Ÿ khÃ³a vÃ  thu há»“i key Ã¡p dá»¥ng cho yÃªu cáº§u Gateway tiáº¿p theo; yÃªu cáº§u Ä‘ang xá»­ lÃ½ cÃ³ thá»ƒ hoÃ n táº¥t.",
+              "Dữ liệu trực tiếp từ backend. Đình chỉ, mở khóa và thu hồi key áp dụng cho yêu cầu Gateway tiếp theo; yêu cầu đang xử lý có thể hoàn tất.",
             )}
           </p>
         </div>
@@ -231,18 +231,18 @@ export const SubscriptionMonitoringPage: React.FC = () => {
                 <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary">
                   gavel
                 </span>
-                {t("LÃ½ do quáº£n trá»‹ (báº¯t buá»™c cho Suspend/Má»Ÿ khÃ³a/Revoke)")}
+                {t("Lý do quản trị (bắt buộc cho Suspend/Mở khóa/Revoke)")}
               </span>
               {!hasReason && (
                 <span className="text-[12px] font-normal text-amber-700 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
-                  Nháº­p lÃ½ do Ä‘á»ƒ báº­t nÃºt Táº¡m dá»«ng / Má»Ÿ khÃ³a / Thu há»“i Key
+                  Nhập lý do để bật nút Tạm dừng / Mở khóa / Thu hồi Key
                 </span>
               )}
             </span>
             <input
               aria-label="Admin reason"
               maxLength={2000}
-              placeholder="Nháº­p lÃ½ do kiá»ƒm toÃ¡n báº¯t buá»™c trÆ°á»›c khi thá»±c hiá»‡n thao tÃ¡c quáº£n trá»‹..."
+              placeholder="Nhập lý do kiểm toán bắt buộc trước khi thực hiện thao tác quản trị..."
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               className="min-h-[42px] rounded-xl border border-outline-variant/50 bg-surface-container-lowest px-3.5 py-2 text-body-sm text-on-surface w-full outline-none focus:ring-2 focus:ring-primary"
@@ -285,11 +285,11 @@ export const SubscriptionMonitoringPage: React.FC = () => {
                 receipt_long
               </span>
               <h2 className="text-headline-sm font-bold text-on-surface">
-                Danh sÃ¡ch gÃ³i Ä‘Äƒng kÃ½ há»‡ thá»‘ng
+                Danh sách gói đăng ký hệ thống
               </h2>
             </div>
             <span className="px-3 py-1 rounded-full bg-primary-fixed text-on-primary-fixed text-label-md font-semibold tabular-nums">
-              {subs.total} báº£n ghi
+              {subs.total} bản ghi
             </span>
           </div>
 
@@ -365,7 +365,7 @@ export const SubscriptionMonitoringPage: React.FC = () => {
                                 !hasReason ||
                                 !["Active", "Past Due"].includes(s.status)
                               }
-                              title={!hasReason ? "Nháº­p lÃ½ do quáº£n trá»‹ á»Ÿ trÃªn Ä‘á»ƒ kÃ­ch hoáº¡t" : undefined}
+                              title={!hasReason ? "Nhập lý do quản trị ở trên để kích hoạt" : undefined}
                               onClick={() =>
                                 void act(() => api.suspend(s.id, reason.trim()))
                               }
@@ -377,13 +377,13 @@ export const SubscriptionMonitoringPage: React.FC = () => {
                               <button
                                 type="button"
                                 disabled={busy || !hasReason}
-                                title={!hasReason ? "Nháº­p lÃ½ do quáº£n trá»‹ á»Ÿ trÃªn Ä‘á»ƒ kÃ­ch hoáº¡t" : undefined}
+                                title={!hasReason ? "Nhập lý do quản trị ở trên để kích hoạt" : undefined}
                                 onClick={() =>
                                   void act(() => api.restore(s.id, reason.trim()))
                                 }
                                 className="inline-flex items-center gap-1 min-h-[34px] px-3 py-1.5 rounded-lg border border-emerald-600/35 bg-emerald-500/15 text-emerald-800 text-[12px] font-semibold hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               >
-                                {t("Má»Ÿ khÃ³a")}
+                                {t("Mở khóa")}
                               </button>
                             )}
                             <button
@@ -406,7 +406,7 @@ export const SubscriptionMonitoringPage: React.FC = () => {
                                 <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-primary">
                                   vpn_key
                                 </span>
-                                API Keys cá»§a gÃ³i #{s.id}:
+                                API Keys của gói #{s.id}:
                               </span>
                               {keyRows[s.id]!.length === 0 ? (
                                 <span className="text-[12px] text-on-surface-variant italic">
@@ -469,7 +469,7 @@ export const SubscriptionMonitoringPage: React.FC = () => {
               </h2>
             </div>
             <span className="px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-label-md font-semibold tabular-nums">
-              {payments.total} giao dá»‹ch
+              {payments.total} giao dịch
             </span>
           </div>
 

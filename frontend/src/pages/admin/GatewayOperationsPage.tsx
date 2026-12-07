@@ -11,7 +11,7 @@ function formatTimestamp(iso?: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} Â· ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} · ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
 function getStatusMeta(rawStatus?: string) {
@@ -94,31 +94,31 @@ export const GatewayOperationsPage: React.FC = () => {
     ? [
         {
           name: "Control Plane",
-          desc: "REST API quáº£n trá»‹, xÃ¡c thá»±c JWT & Ä‘iá»u phá»‘i nghiá»‡p vá»¥",
+          desc: "REST API quản trị, xác thực JWT & điều phối nghiệp vụ",
           icon: "dns",
           status: data.controlPlane,
         },
         {
           name: "PostgreSQL",
-          desc: "LÆ°u trá»¯ bá»n vá»¯ng giao dá»‹ch, gÃ³i Ä‘Äƒng kÃ½ & nháº­t kÃ½ kiá»ƒm toÃ¡n",
+          desc: "Lưu trữ bền vững giao dịch, gói đăng ký & nhật ký kiểm toán",
           icon: "database",
           status: data.postgres,
         },
         {
           name: "Redis",
-          desc: "Bá»™ Ä‘áº¿m Rate-limit cá»­a sá»• trÆ°á»£t & kiá»ƒm soÃ¡t háº¡n má»©c thá»i gian thá»±c",
+          desc: "Bộ đếm Rate-limit cửa sổ trượt & kiểm soát hạn mức thời gian thực",
           icon: "memory",
           status: data.redis,
         },
         {
           name: "Data Plane Gateway",
-          desc: "Cá»•ng Ä‘á»‹nh tuyáº¿n SafeProxy, chá»‘ng SSRF & Ä‘o lÆ°á»ng Ä‘á»™ trá»…",
+          desc: "Cổng định tuyến SafeProxy, chống SSRF & đo lường độ trễ",
           icon: "hub",
           status: data.gateway,
         },
         {
           name: "Background Workers",
-          desc: "Tiáº¿n trÃ¬nh Ä‘á»“ng bá»™ usage_outbox, tá»•ng há»£p doanh thu & chu ká»³ gÃ³i",
+          desc: "Tiến trình đồng bộ usage_outbox, tổng hợp doanh thu & chu kỳ gói",
           icon: "engineering",
           status: data.worker.status,
         },
@@ -137,7 +137,7 @@ export const GatewayOperationsPage: React.FC = () => {
             {t("System Monitoring & API Gateway Operations")}
           </h1>
           <p className="mt-1 text-body-md text-on-surface-variant">
-            GiÃ¡m sÃ¡t sá»©c khá»e tá»©c thá»i cá»§a Control Plane, Data Plane Gateway, cÆ¡ sá»Ÿ dá»¯ liá»‡u vÃ  tiáº¿n trÃ¬nh ná»n (tá»± Ä‘á»™ng cáº­p nháº­t má»—i 30 giÃ¢y).
+            Giám sát sức khỏe tức thời của Control Plane, Data Plane Gateway, cơ sở dữ liệu và tiến trình nền (tự động cập nhật mỗi 30 giây).
           </p>
         </div>
         <button
@@ -189,7 +189,7 @@ export const GatewayOperationsPage: React.FC = () => {
           <span aria-hidden="true" className="material-symbols-outlined text-[36px] opacity-50">
             sensors_off
           </span>
-          <p className="mt-2 font-semibold text-on-surface">{t("ChÆ°a cÃ³ dá»¯ liá»‡u giÃ¡m sÃ¡t")}</p>
+          <p className="mt-2 font-semibold text-on-surface">{t("Chưa có dữ liệu giám sát")}</p>
         </div>
       )}
 
@@ -216,8 +216,8 @@ export const GatewayOperationsPage: React.FC = () => {
               <div>
                 <p className="text-body-lg font-bold">
                   {allHealthy
-                    ? "ToÃ n bá»™ thÃ nh pháº§n há»‡ thá»‘ng Ä‘ang hoáº¡t Ä‘á»™ng bÃ¬nh thÆ°á»ng"
-                    : "Cáº£nh bÃ¡o váº­n hÃ nh: PhÃ¡t hiá»‡n thÃ nh pháº§n suy giáº£m hoáº·c chÆ°a sáºµn sÃ ng"}
+                    ? "Toàn bộ thành phần hệ thống đang hoạt động bình thường"
+                    : "Cảnh báo vận hành: Phát hiện thành phần suy giảm hoặc chưa sẵn sàng"}
                 </p>
                 <p className="text-body-sm opacity-80 tabular-nums mt-0.5">
                   {t("Last checked")}: {formatTimestamp(data.checkedAt)}
@@ -283,11 +283,11 @@ export const GatewayOperationsPage: React.FC = () => {
               <span className="font-code-sm tabular-nums text-on-surface">
                 {data.worker.last_succeeded_at
                   ? formatTimestamp(data.worker.last_succeeded_at)
-                  : t("ChÆ°a cÃ³ dá»¯ liá»‡u giÃ¡m sÃ¡t")}
+                  : t("Chưa có dữ liệu giám sát")}
               </span>
             </div>
             <span className="text-[12px] text-on-surface-variant/80">
-              Chu ká»³ lÃ m má»›i tá»± Ä‘á»™ng: 30 giÃ¢y
+              Chu kỳ làm mới tự động: 30 giây
             </span>
           </div>
         </>
