@@ -72,15 +72,15 @@ export default {
         "space-xs": "0.25rem"
       },
       fontFamily: {
-        "headline-md": ["Geist", "sans-serif"],
-        "body-md": ["DM Sans", "sans-serif"],
+        "headline-md": ["Be Vietnam Pro", "Plus Jakarta Sans", "sans-serif"],
+        "body-md": ["Plus Jakarta Sans", "Be Vietnam Pro", "sans-serif"],
         "code-md": ["JetBrains Mono", "monospace"],
         "code-sm": ["JetBrains Mono", "monospace"],
-        "headline-sm": ["Geist", "sans-serif"],
-        "body-sm": ["DM Sans", "sans-serif"],
-        "body-lg": ["DM Sans", "sans-serif"],
-        "headline-lg": ["Geist", "sans-serif"],
-        "label-md": ["Geist", "sans-serif"]
+        "headline-sm": ["Be Vietnam Pro", "Plus Jakarta Sans", "sans-serif"],
+        "body-sm": ["Plus Jakarta Sans", "Be Vietnam Pro", "sans-serif"],
+        "body-lg": ["Plus Jakarta Sans", "Be Vietnam Pro", "sans-serif"],
+        "headline-lg": ["Be Vietnam Pro", "Plus Jakarta Sans", "sans-serif"],
+        "label-md": ["Be Vietnam Pro", "Plus Jakarta Sans", "sans-serif"]
       },
       fontSize: {
         "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
